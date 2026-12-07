@@ -125,7 +125,13 @@ async function dumpHtml(page, css, label, max = 5000) {
 // ---------- ログイン ----------
 async function ensureLoggedIn(page) {
   const pwSel = cfg.css.loginPw || 'input[type=password]';
-  if (!(await visible(page.locator(pwSel).first()))) return;
+  if (!(await visible(page.locator(pwSel).first()))) {
+    if (await visible(page.getByText(cfg.text.logout).first())) return;
+    const link = await findClickable(page, /ログイン/);
+    if (!link) return;
+    await clickAndSettle(page, link);
+    if (!(await visible(page.locator(pwSel).first()))) return;
+  }
   await dumpDom(page, 'ログイン画面');
   if (!env.LOGIN_ID || !env.LOGIN_PW) fail('LOGIN_ID / LOGIN_PW が設定されていません');
   const id = cfg.css.loginId
@@ -407,7 +413,9 @@ async function book(page, train) {
 async function attempt(page) {
   await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await settle(page);
+  await dumpDom(page, 'トップ画面');
   await ensureLoggedIn(page);
+  await dumpDom(page, 'ログイン後');
   await openSearch(page);
   await fillSearch(page);
   const submit = await findClickable(page, cfg.text.searchSubmit);
