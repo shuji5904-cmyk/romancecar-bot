@@ -38,11 +38,15 @@ check('dryrun（2回目の照会で空いた列車の購入直前で止まる）
 
 r = await run('purchase');
 const b = new URLSearchParams(state.bought || '');
-check('purchase（時間帯内の列車をポイントで購入）', r.status === 0 && /予約・購入が完了/.test(r.stdout) && b.get('id') === '1' && b.get('mode') === 'buy' && b.get('win') === 'window' && b.get('a') === '1', r);
+check('purchase（時間帯内の列車をポイントで購入）', r.status === 0 && /予約・購入が完了/.test(r.stdout) && b.get('id') === '1' && b.get('mode') === 'buy' && b.get('win') === 'only' && b.get('a') === '1', r);
 
 state.bought = null;
 r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', MAX_MINUTES: '0', OUT_DIR: 'test/out-tenbo' });
 check('一般席が満席なら（展望席が空いていても）買わない', !state.bought && /空席なし/.test(r.stdout), r);
+
+state.bought = null;
+r = await run('purchase', { TIME_FROM: '0950', TIME_TO: '1000', MAX_MINUTES: '0', OUT_DIR: 'test/out-window' });
+check('20分前より前は窓側限定。窓側が無ければ買わずに監視を続ける', !state.bought && /窓側の席が取れませんでした/.test(r.stdout) && r.status === 0, r);
 
 state.bought = null;
 state.balance = 500;

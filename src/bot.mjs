@@ -374,6 +374,7 @@ function verifyDetail(text) {
 }
 
 // 詳細画面で、空いている席種を選び、座席はおまかせ（シートマップ選択を外す）、「購入」を選ぶ
+const windowOnlyNow = () => Date.now() < turboFrom;
 async function prepareDetail(page, train) {
   // 席種は一般席
   const want = '一般席';
@@ -391,13 +392,15 @@ async function prepareDetail(page, train) {
     });
     await settle(page);
   }
-  // 窓側指定: 窓側を優先（取れなければ通路側でも買う）
-  const win = page.getByLabel(cfg.text.windowPref).first();
+  // 窓側指定: 出発20分前までは「窓側が取れない場合予約しない」、20分前からは「窓側を優先」
+  const winRe = windowOnlyNow() ? cfg.text.windowOnly : cfg.text.windowPref;
+  const win = page.getByLabel(winRe).first();
   if ((await win.count()) && !(await win.isChecked().catch(() => true))) {
     await win.check({ force: true }).catch(async () => {
-      await page.getByText(cfg.text.windowPref).first().click().catch(() => {});
+      await page.getByText(winRe).first().click().catch(() => {});
     });
   }
+  if (!(await win.isChecked().catch(() => false))) throw new Error('窓側指定を選べませんでした');
   // 購入／予約のみ → 購入
   const buyTog = page.getByLabel(cfg.text.purchaseToggle).first();
   if ((await buyTog.count()) && !(await buyTog.isChecked().catch(() => true))) await buyTog.check({ force: true }).catch(() => {});
@@ -436,20 +439,40 @@ async function book(page, train) {
 
   await clickAndSettle(page, buy);
   // 確認画面やダイアログが出る場合に備える（ダイアログは自動で OK）
+  const windowOnly = windowOnlyNow();
   for (let step = 0; step < 4; step++) {
     text = await bodyText(page);
     if (cfg.text.done.test(text)) return 'booked';
+    const c = await findClickable(page, cfg.text.confirmButton); // 「購入実行」ダイアログ
+    if (c) {
+      await clickAndSettle(page, c);
+      continue;
+    }
     if (cfg.text.pointShort.test(text)) return 'no-points';
-    if (cfg.text.seatGone.test(text)) return 'gone';
-    const c = await findClickable(page, cfg.text.confirmButton);
-    if (!c) break;
-    await clickAndSettle(page, c);
+    if (cfg.text.seatGone.test(text)) return windowOnly ? windowFail(page, train) : 'gone';
+    break;
   }
   text = await bodyText(page);
   if (cfg.text.done.test(text)) return 'booked';
+  // 窓側限定のときに窓側が取れなかった場合: 入力画面に戻されていれば購入されていないので監視を続ける
+  if (windowOnly && /座席種別/.test(text)) return windowFail(page, train);
   const s2 = await snap(page, 'after-buy', true);
   await notify('購入結果を確認してください', `${LABEL}\n購入ボタンは押しましたが、完了画面を確認できませんでした。予約一覧を見てください。`, { priority: 'urgent', tags: 'warning', file: s2, click: cfg.startUrl });
   return 'unknown';
+}
+
+async function windowFail(page, train) {
+  {
+    console.log('窓側の席が取れませんでした。監視を続けます');
+    if (!windowFailNotified) {
+      windowFailNotified = true;
+      const s1 = await snap(page, 'window-fail', true);
+      await notify('窓側が取れず見送りました', `${LABEL}
+${train.text.slice(0, 60)}
+空きはありますが窓側ではありませんでした。出発${T.turboLeadMin}分前からは通路側でも購入します。`, { tags: 'information_source', file: s1 });
+    }
+    return 'gone';
+  }
 }
 
 // ---------- 1回分のチェック ----------
@@ -538,6 +561,7 @@ const startedAt = Date.now();
 const startedSec = Math.floor(startedAt / 1000);
 let errors = 0;
 let announcedFast = 0;
+let windowFailNotified = false;
 let tries = 0;
 let exitCode = 0;
 

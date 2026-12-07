@@ -8,7 +8,7 @@ const timetable = [
   ['モーニングウェイ6号 (EXE10)', '07:06', '08:05', { 一般席: 'x' }],
   ['モーニングウェイ10号 (EXE10)', '08:09', '09:05', { 一般席: 'open-later' }],
   ['さがみ90号 (GSE)', '08:44', '09:45', { 一般席: 'x', '前展望席 (0席)': 'x', '後展望席 (11席)': 'o' }],
-  ['さがみ92号 (EXE10)', '09:51', '10:48', { 一般席: 'o' }],
+  ['さがみ92号 (EXE10)', '09:51', '10:48', { 一般席: 'o' }, 'noWindow'],
 ];
 
 export function start(port = 0) {
@@ -87,6 +87,10 @@ export function start(port = 0) {
     }
     if (p === '/buy') {
       if (u.searchParams.get('map')) return send('ご希望の座席を選択してください。');
+      const bq = new URLSearchParams(decodeURIComponent(u.searchParams.get('x')));
+      if (u.searchParams.get('win') === 'only' && timetable[bq.get('id')][4] === 'noWindow') {
+        return send('<p class="err">ご指定の条件の座席はご用意できませんでした。</p><h3>座席種別選択</h3><button>購入</button>');
+      }
       state.bought = decodeURIComponent(u.searchParams.get('x')) + '&type=' + u.searchParams.get('type') + '&mode=' + u.searchParams.get('mode') + '&win=' + u.searchParams.get('win');
       return send('購入が完了しました');
     }
