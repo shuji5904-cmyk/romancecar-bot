@@ -23,6 +23,9 @@ const T = {
   fastMin: parseInt(env.FAST_MIN_SEC || '5', 10), // 出発1時間前からの間隔（秒）
   fastMax: parseInt(env.FAST_MAX_SEC || '10', 10),
   fastLeadMin: parseInt(env.FAST_LEAD_MIN || '60', 10),
+  turboMin: parseInt(env.TURBO_MIN_SEC || '3', 10), // 出発20分前からの間隔（秒）
+  turboMax: parseInt(env.TURBO_MAX_SEC || '5', 10),
+  turboLeadMin: parseInt(env.TURBO_LEAD_MIN || '20', 10),
   maxMinutes: parseInt(env.MAX_MINUTES || '340', 10),
   generation: parseInt(env.GENERATION || '1', 10),
 };
@@ -40,6 +43,7 @@ const WIN_TO = toMin(T.timeTo);
 const pad = (n) => String(n).padStart(2, '0');
 const windowStart = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}:00+09:00`);
 const fastFrom = windowStart.getTime() - T.fastLeadMin * 60 * 1000; // ここから高頻度チェック
+const turboFrom = windowStart.getTime() - T.turboLeadMin * 60 * 1000; // ここからさらに高頻度
 const windowEnd = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)}:00+09:00`);
 const LABEL = `${M}/${D} ${FROM}→${TO} ${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}〜${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)} 大人${T.adults}${T.children ? ` 小児${T.children}` : ''}`;
 
@@ -61,7 +65,7 @@ async function snap(page, name, keep = T.mode === 'probe') {
 async function settle(page) {
   await page.waitForLoadState('domcontentloaded').catch(() => {});
   await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  await sleep(500);
+  await sleep(200);
 }
 
 async function visible(loc) {
@@ -428,8 +432,8 @@ async function book(page, train) {
 
   const buy = await findClickable(page, cfg.text.buyButton);
   if (!buy) throw new Error('「購入」ボタンが見つかりません');
-  const shot = await snap(page, 'before-buy', true);
-  if (T.mode !== 'purchase') return { dry: true, shot, fee, balance };
+  if (T.mode !== 'purchase') return { dry: true, shot: await snap(page, 'before-buy', true), fee, balance };
+  // 本番は記録用の画面写真を撮らずにすぐ購入する（写真は購入後に撮る）
 
   await clickAndSettle(page, buy);
   // 確認画面やダイアログが出る場合に備える（ダイアログは自動で OK）
@@ -450,20 +454,30 @@ async function book(page, train) {
 }
 
 // ---------- 1回分のチェック ----------
+let searchUrl = null; // 一度開いた検索画面のURL。2回目以降はトップを経由せず直接開いて時間を短縮する
 async function attempt(page) {
-  await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await settle(page);
-  await dumpDom(page, 'トップ画面');
-  await ensureLoggedIn(page);
-  await dumpDom(page, 'ログイン後');
-  await openSearch(page);
+  let ready = false;
+  if (searchUrl) {
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    await settle(page);
+    ready = (await visible(page.getByText(/ご利用区間の指定|出発駅/).first())) && !(await visible(page.locator('input[type=password]').first()));
+  }
+  if (!ready) {
+    await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await settle(page);
+    await dumpDom(page, 'トップ画面');
+    await ensureLoggedIn(page);
+    await dumpDom(page, 'ログイン後');
+    await openSearch(page);
+    searchUrl = page.url();
+  }
   await fillSearch(page);
   const submit = await findClickable(page, cfg.text.searchSubmit);
   if (!submit) throw new Error('「空席照会」ボタンが見つかりません');
   await clickAndSettle(page, submit);
   await dumpDom(page, '検索結果');
   const trains = await searchAll(page);
-  const shot = await snap(page, 'results');
+  const shot = T.mode === 'probe' ? await snap(page, 'results') : null;
 
   if (T.mode === 'probe') {
     console.log('--- 読み取れた列車 ---');
@@ -525,12 +539,12 @@ page.on('dialog', (d) => d.accept().catch(() => {}));
 const startedAt = Date.now();
 const startedSec = Math.floor(startedAt / 1000);
 let errors = 0;
-let announcedFast = false;
+let announcedFast = 0;
 let tries = 0;
 let exitCode = 0;
 
 if (T.generation === 1 && T.mode !== 'probe') {
-  await notify('監視を開始しました', `${LABEL}\nモード: ${T.mode === 'purchase' ? '自動購入' : '購入直前まで（テスト）'} / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒ごと`, { tags: 'eyes' });
+  await notify('監視を開始しました', `${LABEL}\nモード: ${T.mode === 'purchase' ? '自動購入' : '購入直前まで（テスト）'} / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒、${T.turboLeadMin}分前から${T.turboMin}〜${T.turboMax}秒ごと`, { tags: 'eyes' });
 }
 
 try {
@@ -594,12 +608,16 @@ try {
       break;
     }
     if (fast) {
-      if (!announcedFast && T.mode !== 'probe') {
-        announcedFast = true;
-        console.log(`出発${T.fastLeadMin}分前になったので、${T.fastMin}〜${T.fastMax}秒ごとのチェックに切り替えます`);
+      const tier = Date.now() >= turboFrom ? 2 : 1;
+      if (announcedFast < tier) {
+        announcedFast = tier;
+        console.log(tier === 2
+          ? `出発${T.turboLeadMin}分前になったので、${T.turboMin}〜${T.turboMax}秒ごとのチェックに切り替えます`
+          : `出発${T.fastLeadMin}分前になったので、${T.fastMin}〜${T.fastMax}秒ごとのチェックに切り替えます`);
       }
       // 照会にかかった時間を差し引き、照会の開始間隔が5〜10秒になるようにする
-      const target = (errors > 3 ? 15 : T.fastMin + Math.random() * (T.fastMax - T.fastMin)) * 1000;
+      const [lo, hi] = Date.now() >= turboFrom ? [T.turboMin, T.turboMax] : [T.fastMin, T.fastMax];
+      const target = (errors > 3 ? 15 : lo + Math.random() * (hi - lo)) * 1000;
       await sleep(Math.max(500, target - (Date.now() - checkStarted)));
     } else {
       // 通常は3分ごと。高頻度の時間帯に入る時刻を過ぎて待たないようにする
