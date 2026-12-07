@@ -19,7 +19,10 @@ const T = {
   adults: parseInt(env.ADULTS || '1', 10),
   children: parseInt(env.CHILDREN || '0', 10),
   mode: (env.MODE || 'dryrun').trim(), // purchase | dryrun | probe
-  interval: Math.max(60, parseInt(env.INTERVAL_SEC || '90', 10)),
+  interval: Math.max(60, parseInt(env.INTERVAL_SEC || '180', 10)), // 通常時の間隔（秒）
+  fastMin: parseInt(env.FAST_MIN_SEC || '5', 10), // 出発1時間前からの間隔（秒）
+  fastMax: parseInt(env.FAST_MAX_SEC || '10', 10),
+  fastLeadMin: parseInt(env.FAST_LEAD_MIN || '60', 10),
   maxMinutes: parseInt(env.MAX_MINUTES || '340', 10),
   generation: parseInt(env.GENERATION || '1', 10),
 };
@@ -35,6 +38,8 @@ const toMin = (hhmm) => +hhmm.slice(0, 2) * 60 + +hhmm.slice(2);
 const WIN_FROM = toMin(T.timeFrom);
 const WIN_TO = toMin(T.timeTo);
 const pad = (n) => String(n).padStart(2, '0');
+const windowStart = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}:00+09:00`);
+const fastFrom = windowStart.getTime() - T.fastLeadMin * 60 * 1000; // ここから高頻度チェック
 const windowEnd = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)}:00+09:00`);
 const LABEL = `${M}/${D} ${FROM}→${TO} ${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}〜${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)} 大人${T.adults}${T.children ? ` 小児${T.children}` : ''}`;
 
@@ -520,11 +525,12 @@ page.on('dialog', (d) => d.accept().catch(() => {}));
 const startedAt = Date.now();
 const startedSec = Math.floor(startedAt / 1000);
 let errors = 0;
+let announcedFast = false;
 let tries = 0;
 let exitCode = 0;
 
 if (T.generation === 1 && T.mode !== 'probe') {
-  await notify('監視を開始しました', `${LABEL}\nモード: ${T.mode === 'purchase' ? '自動購入' : '購入直前まで（テスト）'} / ${T.interval}秒ごと`, { tags: 'eyes' });
+  await notify('監視を開始しました', `${LABEL}\nモード: ${T.mode === 'purchase' ? '自動購入' : '購入直前まで（テスト）'} / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒ごと`, { tags: 'eyes' });
 }
 
 try {
@@ -538,6 +544,7 @@ try {
       break;
     }
     tries++;
+    const checkStarted = Date.now();
     try {
       const r = await attempt(page);
       errors = 0;
@@ -572,11 +579,33 @@ try {
         if (errors >= 40) { exitCode = 1; await notify('監視を中止しました', 'エラーが40回続いたため止めました。', { priority: 'high' }); break; }
       }
     }
-    if (Date.now() - startedAt > T.maxMinutes * 60 * 1000) {
+    const now = Date.now();
+    const fast = now >= fastFrom;
+    // 高頻度の時間帯の途中で引き継ぎが起きないよう、残り時間が足りなければ手前で引き継ぐ
+    const jobEndsAt = startedAt + T.maxMinutes * 60 * 1000;
+    const needUntil = windowEnd.getTime();
+    if (!fast && fastFrom - now < 15 * 60 * 1000 && jobEndsAt < needUntil && now - startedAt > 30 * 60 * 1000) {
+      console.log('高頻度チェックの前に監視を引き継ぎます');
       await relaunch();
       break;
     }
-    await sleep((T.interval + Math.random() * 20) * 1000 * (errors > 3 ? 2 : 1));
+    if (now >= jobEndsAt) {
+      await relaunch();
+      break;
+    }
+    if (fast) {
+      if (!announcedFast && T.mode !== 'probe') {
+        announcedFast = true;
+        console.log(`出発${T.fastLeadMin}分前になったので、${T.fastMin}〜${T.fastMax}秒ごとのチェックに切り替えます`);
+      }
+      // 照会にかかった時間を差し引き、照会の開始間隔が5〜10秒になるようにする
+      const target = (errors > 3 ? 15 : T.fastMin + Math.random() * (T.fastMax - T.fastMin)) * 1000;
+      await sleep(Math.max(500, target - (Date.now() - checkStarted)));
+    } else {
+      // 通常は3分ごと。高頻度の時間帯に入る時刻を過ぎて待たないようにする
+      const wait = (T.interval + Math.random() * 10) * 1000 * (errors > 3 ? 2 : 1);
+      await sleep(Math.max(1000, Math.min(wait, fastFrom - Date.now())));
+    }
   }
 } finally {
   await browser.close();

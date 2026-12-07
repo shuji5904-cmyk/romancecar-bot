@@ -41,9 +41,9 @@ on:
         options: [purchase, dryrun, probe]
         default: dryrun
       interval:
-        description: 'チェック間隔（秒・60以上）'
+        description: '通常時のチェック間隔（秒・60以上）。出発1時間前からは5〜10秒ごと'
         type: string
-        default: '90'
+        default: '180'
       generation:
         description: '内部用（触らない）'
         type: string
