@@ -28,12 +28,12 @@ on:
       adults:
         description: '大人'
         type: choice
-        options: ['1', '2', '3', '4', '5', '6', '7', '8']
+        options: ['1', '2', '3', '4']
         default: '1'
       children:
         description: '小児'
         type: choice
-        options: ['0', '1', '2', '3', '4', '5', '6', '7']
+        options: ['0', '1', '2', '3']
         default: '0'
       mode:
         description: 'purchase=自動購入 / dryrun=購入直前で止める / probe=1回だけ照会'
@@ -84,11 +84,6 @@ jobs:
           START_URL: ${{ vars.START_URL }}
           LOGIN_ID: ${{ secrets.LOGIN_ID }}
           LOGIN_PW: ${{ secrets.LOGIN_PW }}
-          CARD_CVV: ${{ secrets.CARD_CVV }}
-          CARD_NUMBER: ${{ secrets.CARD_NUMBER }}
-          CARD_EXP_MONTH: ${{ secrets.CARD_EXP_MONTH }}
-          CARD_EXP_YEAR: ${{ secrets.CARD_EXP_YEAR }}
-          CARD_NAME: ${{ secrets.CARD_NAME }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

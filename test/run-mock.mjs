@@ -3,16 +3,16 @@ import { spawn } from 'node:child_process';
 import { start, state } from './mock-site.mjs';
 
 const srv = await start();
-const url = `http://127.0.0.1:${srv.address().port}/`;
+const url = `http://127.0.0.1:${srv.address().port}/wsr/`;
 let ok = true;
 
 function run(mode, extra = {}) {
   return new Promise((resolve) => {
     const env = {
       ...process.env,
-      START_URL: url, LOGIN_ID: 'user', LOGIN_PW: 'pass', CARD_CVV: '123',
-      TARGET_DATE: '2099-12-24', DIRECTION: '新宿発', STATION: '箱根湯本',
-      TIME_FROM: '0900', TIME_TO: '1200', ADULTS: '2', CHILDREN: '0',
+      START_URL: url, LOGIN_ID: '12345', LOGIN_PW: 'pass',
+      TARGET_DATE: '2099-12-20', DIRECTION: '新宿着', STATION: '秦野',
+      TIME_FROM: '0800', TIME_TO: '0830', ADULTS: '1', CHILDREN: '0',
       MODE: mode, INTERVAL_SEC: '60', OUT_DIR: `test/out-${mode}`, NTFY_TOPIC: '', TEST_FAST: '1',
       ...extra,
     };
@@ -24,22 +24,34 @@ function run(mode, extra = {}) {
   });
 }
 
-for (const [mode, expect] of [['probe', /読み取れた列車/], ['dryrun', /テスト成功/], ['purchase', /予約・購入が完了/]]) {
-  const r = await run(mode);
-  const pass = r.status === 0 && expect.test(r.stdout);
+function check(name, pass, r) {
   ok &&= pass;
-  console.log(`${pass ? 'PASS' : 'FAIL'} ${mode}`);
-  if (!pass) console.log(r.stdout, r.stderr);
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${name}`);
+  if (!pass && r) console.log(r.stdout.slice(-3000), r.stderr.slice(-2000));
 }
-const bought = new URLSearchParams(state.bought || '');
-const pass = bought.get('train') === 'はこね21号' && bought.get('a') === '2' && bought.get('t') === '箱根湯本';
-ok &&= pass;
-console.log(`${pass ? 'PASS' : 'FAIL'} 購入内容 ${state.bought}`);
 
-const bad = await run('purchase', { LOGIN_PW: 'wrong', OUT_DIR: 'test/out-badlogin' });
-const p2 = bad.status === 1 && /ログインできませんでした/.test(bad.stdout);
-ok &&= p2;
-console.log(`${p2 ? 'PASS' : 'FAIL'} ログイン失敗で停止`);
+let r = await run('probe');
+check('probe（列車を読み取り、詳細画面まで進む）', r.status === 0 && /読み取れた列車/.test(r.stdout) && /照合NG=なし/.test(r.stdout), r);
+
+r = await run('dryrun');
+check('dryrun（2回目の照会で空いた列車の購入直前で止まる）', r.status === 0 && /テスト成功/.test(r.stdout) && /モーニングウェイ10号/.test(r.stdout) && !state.bought, r);
+
+r = await run('purchase');
+const b = new URLSearchParams(state.bought || '');
+check('purchase（時間帯内の列車をポイントで購入）', r.status === 0 && /予約・購入が完了/.test(r.stdout) && b.get('id') === '1' && b.get('mode') === 'buy' && b.get('win') === 'window' && b.get('a') === '1', r);
+
+state.bought = null;
+r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', ADULTS: '2', OUT_DIR: 'test/out-tenbo' });
+const b2 = new URLSearchParams(state.bought || '');
+check('一般席が満席なら空いている後展望席を買う', r.status === 0 && b2.get('id') === '2' && b2.get('type') === '後展望席' && b2.get('a') === '2', r);
+
+state.bought = null;
+state.balance = 500;
+r = await run('purchase', { OUT_DIR: 'test/out-nopoints' });
+check('ポイント不足なら買わずに終了', r.status === 0 && /ポイント不足のため購入しません/.test(r.stdout) && !state.bought, r);
+
+r = await run('purchase', { LOGIN_PW: 'wrong', OUT_DIR: 'test/out-badlogin' });
+check('ログイン失敗で停止', r.status === 1 && /ログインできませんでした/.test(r.stdout), r);
 
 srv.close();
 process.exit(ok ? 0 : 1);
