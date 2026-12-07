@@ -22,8 +22,9 @@ export default {
   },
 
   css: {
-    loginId: null,
-    loginPw: null,
+    loginId: '#memberNo',
+    loginPw: '#password',
+    loginSubmit: 'button[type=submit]',
     date: null,
     time: null,
   },

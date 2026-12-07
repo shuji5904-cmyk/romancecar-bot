@@ -142,7 +142,11 @@ async function ensureLoggedIn(page) {
     : page.locator('input[type=text], input[type=tel], input[type=number], input:not([type])').filter({ visible: true }).first();
   await idLoc.fill(env.LOGIN_ID);
   await page.locator(pwSel).first().fill(env.LOGIN_PW);
-  const btn = (await findClickable(page, cfg.text.loginSubmit)) || page.locator('input[type=submit], button[type=submit]').first();
+  // ヘッダーにも「ログイン」リンクがあるため、フォームの送信ボタン（赤いログインボタン）を押す
+  const form = page.locator(pwSel).first().locator('xpath=ancestor::form[1]');
+  const btn = cfg.css.loginSubmit && (await visible(page.locator(cfg.css.loginSubmit).first()))
+    ? page.locator(cfg.css.loginSubmit).first()
+    : (await form.count()) ? form.locator('button[type=submit], input[type=submit], button:not([type])').first() : page.locator('button[type=submit], input[type=submit]').first();
   await clickAndSettle(page, btn);
   if (await visible(page.locator(pwSel).first())) {
     const shot = await snap(page, 'login-failed', true);

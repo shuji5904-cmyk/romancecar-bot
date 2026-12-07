@@ -24,12 +24,15 @@ export function start(port = 0) {
     if (p === '/login' && req.method === 'POST') {
       const f = new URLSearchParams(body);
       if (f.get('no') === '12345' && f.get('pw') === 'pass') return redirect('/wsr/', { 'set-cookie': 's=1' });
-      return redirect('/wsr/?err=1');
+      return redirect('/wsr/login?err=1');
+    }
+    if (!logged && p === '/') {
+      return send('<nav><a href="/wsr/login">ログイン</a><a href="#">新規登録</a></nav><p>トップ</p><a href="/wsr/login" class="btn btn-primary">ログイン</a>');
     }
     if (!logged) {
-      return send(`<h2>ログイン</h2>${u.searchParams.get('err') ? '<p>会員番号またはパスワードが違います</p>' : ''}<form method="post" action="/wsr/login">
-        <label>会員番号<input name="no" placeholder="会員番号"></label><label>パスワード<input type="password" name="pw" placeholder="パスワード"></label>
-        <button>ログイン</button></form><a href="#">会員番号やパスワードを忘れた方はこちらへ</a>`);
+      return send(`<nav><a href="/wsr/login">ログイン</a><a href="#">新規登録</a></nav><h2>ログイン</h2>${u.searchParams.get('err') ? '<p>会員番号またはパスワードが違います</p>' : ''}<form method="post" action="/wsr/login">
+        <label>会員番号<input type="tel" id="memberNo" name="no"></label><label>パスワード<input type="password" id="password" name="pw"></label>
+        <button type="submit">ログイン</button></form><a href="#">会員番号やパスワードを忘れた方はこちらへ</a>`);
     }
     if (p === '/') return send('<p>ようこそ</p><nav><a href="/wsr/search">ホーム</a><a href="/wsr/search">新規予約</a><a href="#">予約一覧</a></nav>');
     if (p === '/search') {
