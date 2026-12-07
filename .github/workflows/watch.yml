@@ -15,7 +15,7 @@ on:
       station:
         description: '新宿の相手の駅'
         type: choice
-        options: [箱根湯本, 小田原, 新松田, 秦野, 伊勢原, 本厚木, 海老名, 相模大野, 町田, 新百合ヶ丘, 登戸, 成城学園前, 代々木上原, 中央林間, 大和, 藤沢, 片瀬江ノ島, 唐木田, 小田急多摩センター, 小田急永山]
+        options: [成城学園前, 新百合ケ丘, 町田, 相模大野, 海老名, 本厚木, 伊勢原, 秦野, 松田, 小田原, 箱根湯本, 大和, 藤沢, 片瀬江ノ島, 北千住, 大手町, 霞ケ関, 表参道, 駿河小山, 御殿場]
         default: 箱根湯本
       time_from:
         description: '出発時刻の下限 (HHMM)'
@@ -25,16 +25,6 @@ on:
         description: '出発時刻の上限 (HHMM)'
         type: string
         default: '2359'
-      adults:
-        description: '大人'
-        type: choice
-        options: ['1', '2', '3', '4']
-        default: '1'
-      children:
-        description: '小児'
-        type: choice
-        options: ['0', '1', '2', '3']
-        default: '0'
       mode:
         description: 'purchase=自動購入 / dryrun=購入直前で止める / probe=1回だけ照会'
         type: choice
@@ -76,8 +66,6 @@ jobs:
           STATION: ${{ inputs.station }}
           TIME_FROM: ${{ inputs.time_from }}
           TIME_TO: ${{ inputs.time_to }}
-          ADULTS: ${{ inputs.adults }}
-          CHILDREN: ${{ inputs.children }}
           MODE: ${{ inputs.mode }}
           INTERVAL_SEC: ${{ inputs.interval }}
           GENERATION: ${{ inputs.generation }}

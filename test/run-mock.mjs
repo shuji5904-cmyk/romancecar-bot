@@ -41,9 +41,8 @@ const b = new URLSearchParams(state.bought || '');
 check('purchase（時間帯内の列車をポイントで購入）', r.status === 0 && /予約・購入が完了/.test(r.stdout) && b.get('id') === '1' && b.get('mode') === 'buy' && b.get('win') === 'window' && b.get('a') === '1', r);
 
 state.bought = null;
-r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', ADULTS: '2', OUT_DIR: 'test/out-tenbo' });
-const b2 = new URLSearchParams(state.bought || '');
-check('一般席が満席なら空いている後展望席を買う', r.status === 0 && b2.get('id') === '2' && b2.get('type') === '後展望席' && b2.get('a') === '2', r);
+r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', MAX_MINUTES: '0', OUT_DIR: 'test/out-tenbo' });
+check('一般席が満席なら（展望席が空いていても）買わない', !state.bought && /空席なし/.test(r.stdout), r);
 
 state.bought = null;
 state.balance = 500;

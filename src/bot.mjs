@@ -16,8 +16,8 @@ const T = {
   station: (env.STATION || '').trim(),
   timeFrom: (env.TIME_FROM || '0000').replace(/\D/g, '').padStart(4, '0'),
   timeTo: (env.TIME_TO || '2359').replace(/\D/g, '').padStart(4, '0'),
-  adults: parseInt(env.ADULTS || '1', 10),
-  children: parseInt(env.CHILDREN || '0', 10),
+  adults: 1, // 1人分（おとな1名）だけを予約する
+  children: 0,
   mode: (env.MODE || 'dryrun').trim(), // purchase | dryrun | probe
   interval: Math.max(60, parseInt(env.INTERVAL_SEC || '180', 10)), // 通常時の間隔（秒）
   fastMin: parseInt(env.FAST_MIN_SEC || '5', 10), // 出発1時間前からの間隔（秒）
@@ -33,7 +33,6 @@ const m = T.date.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
 if (!m) fail(`乗車日は YYYY-MM-DD で指定してください（受け取った値: "${T.date}"）`);
 if (!T.station || T.station === '新宿') fail('新宿以外の駅を指定してください');
 if (!['purchase', 'dryrun', 'probe'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
-if (T.adults + T.children > 4 || T.adults + T.children < 1) fail('人数は合計1〜4名で指定してください');
 const [Y, M, D] = [+m[1], +m[2], +m[3]];
 const FROM = T.direction === '新宿着' ? T.station : '新宿';
 const TO = T.direction === '新宿着' ? '新宿' : T.station;
@@ -325,12 +324,13 @@ function seatAvailable(s) {
   return null; // 判定不能
 }
 
+// 一般席だけを対象にする（展望席などは買わない）
+const isGeneral = (s) => /^\s*一般席/.test(s.name);
 function trainAvailable(t) {
   if (t.disabled) return false;
-  const r = t.seats.map(seatAvailable);
-  if (r.includes(true)) return true;
-  if (r.length && r.every((x) => x === false)) return false;
-  return null;
+  const g = t.seats.filter(isGeneral);
+  if (!g.length) return false;
+  return seatAvailable(g[0]);
 }
 
 async function searchAll(page) {
@@ -375,10 +375,9 @@ function verifyDetail(text) {
 
 // 詳細画面で、空いている席種を選び、座席はおまかせ（シートマップ選択を外す）、「購入」を選ぶ
 async function prepareDetail(page, train) {
-  // 空いている席種のトグルを選ぶ（一般席を優先）
-  const avail = train.seats.filter((s) => seatAvailable(s) !== false).map((s) => s.name.replace(/\s*\(.*$/, '').trim());
-  const want = avail.find((n) => n === '一般席') || avail[0];
-  if (want) {
+  // 席種は一般席
+  const want = '一般席';
+  {
     const tog = page.getByLabel(new RegExp(`^\\s*${want}\\s*$`)).first();
     if ((await visible(tog)) && !(await tog.isChecked().catch(() => true))) await tog.check({ force: true }).catch(() => {});
     else if (!(await visible(tog))) await page.getByText(new RegExp(`^\\s*${want}\\s*$`)).first().click().catch(() => {});
@@ -520,7 +519,6 @@ async function relaunch() {
       inputs: {
         date: T.date, direction: T.direction, station: T.station,
         time_from: T.timeFrom, time_to: T.timeTo,
-        adults: String(T.adults), children: String(T.children),
         mode: T.mode, interval: String(T.interval), generation: String(T.generation + 1),
       },
     }),
