@@ -198,6 +198,7 @@ async function openSearch(page) {
 // 駅名の表記ゆれ（ヶ/ケ、新松田/松田 など）を吸収
 const norm = (s) => s.replace(/駅$/, '').replace(/ヶ/g, 'ケ').replace(/\s/g, '');
 const ALIAS = { 新松田: '松田' };
+const findStationName = (n) => ALIAS[n] || n;
 function findStation(opts, name) {
   const n = norm(name);
   return opts.find((o) => norm(o.t) === n) || opts.find((o) => norm(o.t) === norm(ALIAS[name] || '')) || opts.find((o) => norm(o.t).startsWith(n));
@@ -263,7 +264,7 @@ async function fillSearch(page) {
 // 「07:06 秦野 → 08:05 新宿」を含むカードごとに、選択ボタンと席種ごとの空き状況を読む
 async function readTrains(page) {
   return page.evaluate(() => {
-    const timeRe = /(\d{1,2}):(\d{2})\s*\S+?\s*[→⇒]\s*(\d{1,2}):(\d{2})/;
+    const timeRe = /(\d{1,2}):(\d{2})\s*[^\d\s:]+\s*[→⇒➞➔>]?\s*(\d{1,2}):(\d{2})/;
     const clickSel = 'a, button, input[type=image], input[type=submit], input[type=button], [onclick], [role=button]';
     const seen = new Set();
     const cards = [];
@@ -356,7 +357,8 @@ function parsePoints(text) {
 function verifyDetail(text) {
   const problems = [];
   if (!text.includes(`${M}月${D}日`)) problems.push('乗車日');
-  if (!new RegExp(`${FROM}\\s*[→⇒]`).test(text) || !new RegExp(`[→⇒][^\\n]*${TO}`).test(text)) problems.push('区間');
+  const sec = text.match(/(\d{1,2}):(\d{2})\s*([^\d\s:]+)\s*[→⇒➞➔>]?\s*(\d{1,2}):(\d{2})\s*([^\d\s:]+)/);
+  if (!sec || norm(sec[3]) !== norm(findStationName(FROM)) || norm(sec[6]) !== norm(findStationName(TO))) problems.push('区間');
   if (!new RegExp(`おとな\\s*[:：]\\s*${T.adults}\\b`).test(text)) problems.push('おとなの人数');
   if (!new RegExp(`こども\\s*[:：]\\s*${T.children}\\b`).test(text)) problems.push('こどもの人数');
   return problems;
@@ -464,7 +466,7 @@ async function attempt(page) {
       console.log(`${{ true: '◯', false: '×', null: '？' }[String(trainAvailable(t))]} ${t.text}`);
       for (const s of t.seats) console.log(`    ${s.name}: ${{ true: '空き', false: 'なし', null: '判定不能' }[String(seatAvailable(s))]} | ${s.around}`);
     }
-    await dumpHtml(page, '[data-rcbot="0"]', '選択ボタン');
+    await dumpHtml(page, 'a:has(img[src*="sentaku"]) >> xpath=ancestor::*[3]', '列車カード');
     // 空きのある列車の詳細画面まで進んで構造を記録（購入はしない）
     const t = trains.find((x) => trainAvailable(x) !== false);
     let detail = '';
