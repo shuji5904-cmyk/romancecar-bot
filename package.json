@@ -1,0 +1,12 @@
+{
+  "name": "romancecar-bot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/bot.mjs",
+    "test": "node test/run-mock.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.55.0"
+  }
+}

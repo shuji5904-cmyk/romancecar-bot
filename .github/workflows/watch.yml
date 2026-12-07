@@ -1,0 +1,103 @@
+name: ロマンスカー監視
+
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '乗車日 (YYYY-MM-DD)'
+        required: true
+        type: string
+      direction:
+        description: '方向'
+        type: choice
+        options: [新宿発, 新宿着]
+        default: 新宿発
+      station:
+        description: '新宿の相手の駅'
+        type: choice
+        options: [箱根湯本, 小田原, 新松田, 秦野, 伊勢原, 本厚木, 海老名, 相模大野, 町田, 新百合ヶ丘, 登戸, 成城学園前, 代々木上原, 中央林間, 大和, 藤沢, 片瀬江ノ島, 唐木田, 小田急多摩センター, 小田急永山]
+        default: 箱根湯本
+      time_from:
+        description: '出発時刻の下限 (HHMM)'
+        type: string
+        default: '0000'
+      time_to:
+        description: '出発時刻の上限 (HHMM)'
+        type: string
+        default: '2359'
+      adults:
+        description: '大人'
+        type: choice
+        options: ['1', '2', '3', '4', '5', '6', '7', '8']
+        default: '1'
+      children:
+        description: '小児'
+        type: choice
+        options: ['0', '1', '2', '3', '4', '5', '6', '7']
+        default: '0'
+      mode:
+        description: 'purchase=自動購入 / dryrun=購入直前で止める / probe=1回だけ照会'
+        type: choice
+        options: [purchase, dryrun, probe]
+        default: dryrun
+      interval:
+        description: 'チェック間隔（秒・60以上）'
+        type: string
+        default: '90'
+      generation:
+        description: '内部用（触らない）'
+        type: string
+        default: '1'
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: watch-${{ inputs.date }}-${{ inputs.direction }}-${{ inputs.station }}
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: 監視・購入
+        run: node src/bot.mjs
+        env:
+          TARGET_DATE: ${{ inputs.date }}
+          DIRECTION: ${{ inputs.direction }}
+          STATION: ${{ inputs.station }}
+          TIME_FROM: ${{ inputs.time_from }}
+          TIME_TO: ${{ inputs.time_to }}
+          ADULTS: ${{ inputs.adults }}
+          CHILDREN: ${{ inputs.children }}
+          MODE: ${{ inputs.mode }}
+          INTERVAL_SEC: ${{ inputs.interval }}
+          GENERATION: ${{ inputs.generation }}
+          START_URL: ${{ vars.START_URL }}
+          LOGIN_ID: ${{ secrets.LOGIN_ID }}
+          LOGIN_PW: ${{ secrets.LOGIN_PW }}
+          CARD_CVV: ${{ secrets.CARD_CVV }}
+          CARD_NUMBER: ${{ secrets.CARD_NUMBER }}
+          CARD_EXP_MONTH: ${{ secrets.CARD_EXP_MONTH }}
+          CARD_EXP_YEAR: ${{ secrets.CARD_EXP_YEAR }}
+          CARD_NAME: ${{ secrets.CARD_NAME }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 非公開リポジトリのときだけ画面記録を保存（公開リポジトリだと誰でも見られるため）
+      - name: 画面の記録を保存
+        if: always() && github.event.repository.private
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-${{ github.run_id }}
+          path: out/
+          retention-days: 3
+          if-no-files-found: ignore
