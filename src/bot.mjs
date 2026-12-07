@@ -103,7 +103,7 @@ async function dumpDom(page, label) {
         const txt = (e.innerText || e.getAttribute('alt') || '').replace(/\s+/g, ' ').trim().slice(0, 40);
         const opts = tag === 'select' ? ` opts=[${[...e.options].slice(0, 6).map((o) => o.textContent.trim()).join('|')}…${e.options.length}]` : '';
         const cls = typeof e.className === 'string' ? e.className.slice(0, 50) : '';
-        out.push(`${vis ? '' : '(非表示)'}<${tag} type=${type} id=${mask(e.id)} name=${mask(e.name || '')} class=${cls}${e.readOnly ? ' readonly' : ''}${e.disabled ? ' disabled' : ''}${val}${opts}${img ? ` img=${mask(img.getAttribute('alt') || (img.getAttribute('src') || '').split('/').pop())}` : ''}> ${txt}`);
+        out.push(`${vis ? '' : '(非表示)'}<${tag} type=${type} id=${mask(e.id)} name=${mask(e.name || '')} class=${cls}${e.readOnly ? ' readonly' : ''}${e.checked ? ' checked' : ''}${e.disabled ? ' disabled' : ''}${val}${opts}${img ? ` img=${mask(img.getAttribute('alt') || (img.getAttribute('src') || '').split('/').pop())}` : ''}> ${txt}`);
       }
       return out.slice(0, 160).join('\n');
     })
@@ -291,7 +291,7 @@ async function readTrains(page) {
       for (const el of card.querySelectorAll('*')) {
         const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
         if (!/一般席|展望席|スーパーシート|サルーン|シート/.test(own)) continue;
-        const scope = el.parentElement || el;
+        const scope = el.querySelector('img, i, svg') ? el : el.parentElement || el;
         const marks = [...scope.querySelectorAll('img, i, span, svg')].map((x) => [x.getAttribute('alt'), x.getAttribute('src'), typeof x.className === 'string' ? x.className : x.getAttribute('class'), x.textContent && x.textContent.length < 3 ? x.textContent : ''].join(' ')).join(' ');
         seats.push({ name: own, around: ((scope.innerText || '') + ' ' + marks).replace(/\s+/g, ' ').slice(0, 200) });
       }
@@ -312,7 +312,7 @@ function seatAvailable(s) {
   const n = a.match(/\((\d+)\s*席\)/);
   if (n) return +n[1] > 0;
   if (/[×✕✖]|batsu|cross|full|soldout|満席/i.test(a)) return false;
-  if (/[○◯〇△]|maru|circle|vacant|empty|ok\b|aki|空席|残/i.test(a)) return true;
+  if (/[○◯〇△]|maru|sankaku|triangle|circle|空席|残/i.test(a)) return true;
   return null; // 判定不能
 }
 

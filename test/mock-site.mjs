@@ -59,9 +59,9 @@ export function start(port = 0) {
         const id = timetable.indexOf(t);
         const seats = Object.entries(t[3]).map(([k, v]) => {
           const ok = v === 'o' || (v === 'open-later' && state.searches >= 2);
-          return `<div class="seat"><img src="/img/${ok ? 'icon_maru' : 'icon_batsu'}.png" alt=""><span>${k}</span></div>`;
+          return `<span><i class="bi vacant-icon ${ok ? 'vacant-icon-maru' : 'vacant-icon-batsu'}"></i> ${k}</span><br>`;
         }).join('');
-        return `<div class="train"><a href="/wsr/detail?id=${id}&${q}" class="btn"><img src="/img/btn_select.png" alt="" width="120" height="120"></a><div class="info"><p>${t[0]}</p><p>${t[1]} ${from} → ${t[2]} ${to}</p>${seats}</div></div>`;
+        return `<div class="train"><a href="/wsr/detail?id=${id}&${q}" class="btn"><img src="/img/btn_select.png" alt="" width="120" height="120"></a><div class="info"><span>${t[0]}</span><br><span>${t[1]} ${from}</span> <svg width="10" height="10"></svg> <span>${t[2]} ${to}</span><div>${seats}</div></div></div>`;
       }).join('');
       const more = off + 3 < timetable.length ? `<a href="/wsr/results?${new URLSearchParams({ ...Object.fromEntries(q), off: off + 3 })}">後列車 »</a>` : '';
       return send(`<p>乗車日：${mo}月${d}日(日) 発時刻検索： ${list.length}件</p>${cards}${more}`);
@@ -73,7 +73,7 @@ export function start(port = 0) {
       const fee = 700 * (+q.get('a') + +q.get('c'));
       const types = Object.keys(t[3]).filter((k) => !/\(0席\)/.test(k)).map((k) => k.replace(/\s*\(.*$/, ''));
       return send(`<table><tr><th>乗車日</th><td>${mo}月${d}日(日)</td></tr><tr><th>列車名</th><td>${t[0]}</td></tr>
-        <tr><th>時間</th><td>${t[1]} ${stations[q.get('f')]} → ${t[2]} ${stations[q.get('t')]}</td></tr>
+        <tr><th>時間</th><td>${t[1]} ${stations[q.get('f')]} <svg width="10" height="10"></svg> ${t[2]} ${stations[q.get('t')]}</td></tr>
         <tr><th>人数</th><td>おとな: ${q.get('a')} / こども: ${q.get('c')}</td></tr><tr><th>特急料金</th><td>${fee} point</td></tr>
         <tr><th>特急ポイント残額</th><td>${state.balance.toLocaleString()} point</td></tr></table>
         <form action="/wsr/buy"><input type="hidden" name="x" value="${encodeURIComponent(q)}"><h3>座席種別選択</h3>
@@ -82,7 +82,8 @@ export function start(port = 0) {
         <h3>号車</h3><select name="car"><option>指定しない</option><option>1</option><option>2</option></select>
         <h3>窓側指定</h3><label><input type="radio" name="win" value="aisle" checked>通路側を優先</label><label><input type="radio" name="win" value="window">窓側を優先</label><label><input type="radio" name="win" value="only">窓側が取れない場合予約しない</label>
         <h3>購入／予約選択</h3><label><input type="radio" name="mode" value="buy" checked>購入</label><label><input type="radio" name="mode" value="res">予約のみ</label>
-        <button>購入</button></form>`);
+        <button type="button" id="button-submit" onclick="document.getElementById('modal').style.display='block'">購入</button>
+        <div id="modal" style="display:none">購入しますか？<button type="submit">購入実行</button><button type="button">キャンセル</button></div></form>`);
     }
     if (p === '/buy') {
       if (u.searchParams.get('map')) return send('ご希望の座席を選択してください。');
