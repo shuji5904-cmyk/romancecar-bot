@@ -25,7 +25,12 @@ export default {
     loginId: '#memberNo',
     loginPw: '#password',
     loginSubmit: 'button[type=submit]',
-    date: null,
-    time: null,
+    date: '#req_date', // <input type=date>
+    time: '#req_time', // <input type=time>
+    depMode: '#s_e_kbn_1', // 出発時刻で検索
+    from: '#s_eki_cod',
+    to: '#e_eki_cod',
+    adults: '#adult_num',
+    children: '#child_num',
   },
 };

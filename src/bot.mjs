@@ -185,8 +185,6 @@ async function selectsInfo(page) {
   );
 }
 
-const stationOpt = (opts, name) =>
-  opts.find((o) => o.t.replace(/駅$/, '') === name) || opts.find((o) => o.t.replace(/駅$/, '').startsWith(name));
 
 class NotOnSale extends Error {}
 
@@ -197,37 +195,68 @@ async function openSearch(page) {
   await clickAndSettle(page, nr);
 }
 
+// 駅名の表記ゆれ（ヶ/ケ、新松田/松田 など）を吸収
+const norm = (s) => s.replace(/駅$/, '').replace(/ヶ/g, 'ケ').replace(/\s/g, '');
+const ALIAS = { 新松田: '松田' };
+function findStation(opts, name) {
+  const n = norm(name);
+  return opts.find((o) => norm(o.t) === n) || opts.find((o) => norm(o.t) === norm(ALIAS[name] || '')) || opts.find((o) => norm(o.t).startsWith(n));
+}
+
+async function optionsOf(loc) {
+  return loc.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: o.textContent.trim() })));
+}
+
 async function fillSearch(page) {
   await dumpDom(page, '検索画面');
-  // 乗車日（例: 2026/12/20）
-  const dateLoc = cfg.css.date ? page.locator(cfg.css.date).first() : (await findInputByValue(page, /^\d{4}\/\d{1,2}\/\d{1,2}$/)) || page.getByLabel('乗車日').first();
-  await setInputValue(dateLoc, `${Y}/${pad(M)}/${pad(D)}`);
-  // 時間（例: 7:50）
-  const timeLoc = cfg.css.time ? page.locator(cfg.css.time).first() : (await findInputByValue(page, /^\d{1,2}:\d{2}$/)) || page.getByLabel('時間').first();
-  if (await visible(timeLoc)) await setInputValue(timeLoc, `${Math.floor(WIN_FROM / 60)}:${pad(WIN_FROM % 60)}`);
+  const iso = `${Y}-${pad(M)}-${pad(D)}`;
+  const hhmm = `${pad(Math.floor(WIN_FROM / 60))}:${pad(WIN_FROM % 60)}`;
 
-  // 出発駅・到着駅（新宿と小田原の両方を含むプルダウンの1つ目と2つ目）
-  for (const [n, name] of [[0, FROM], [1, TO]]) {
-    const st = (await selectsInfo(page)).filter((s) => s.visible && stationOpt(s.opts, '新宿') && stationOpt(s.opts, '小田原'));
-    const s = st[n];
-    if (!s) throw new Error('駅のプルダウンが見つかりません');
-    const opt = stationOpt(s.opts, name);
-    if (!opt) throw new Error(`駅「${name}」が選択肢にありません`);
-    await page.locator('select').nth(s.i).selectOption(opt.v);
+  // 乗車日・時間（<input type=date/time> は fill、文字入力欄なら値を直接入れる）
+  for (const [css, isoVal, textVal, re, label] of [
+    [cfg.css.date, iso, `${Y}/${pad(M)}/${pad(D)}`, /^\d{4}\/\d{1,2}\/\d{1,2}$/, '乗車日'],
+    [cfg.css.time, hhmm, `${Math.floor(WIN_FROM / 60)}:${pad(WIN_FROM % 60)}`, /^\d{1,2}:\d{2}$/, '時間'],
+  ]) {
+    let loc = css ? page.locator(css).first() : null;
+    if (!loc || !(await loc.count())) loc = (await findInputByValue(page, re)) || page.getByLabel(label).first();
+    const type = await loc.getAttribute('type').catch(() => '');
+    if (type === 'date' || type === 'time') await loc.fill(isoVal);
+    else await setInputValue(loc, textVal);
+  }
+  if (cfg.css.depMode && (await page.locator(cfg.css.depMode).count())) await page.locator(cfg.css.depMode).check({ force: true }).catch(() => {});
+
+  if (T.mode === 'probe' && cfg.css.from && (await page.locator(cfg.css.from).count())) {
+    console.log('駅の選択肢: ' + (await optionsOf(page.locator(cfg.css.from).first())).map((o) => o.t).join('、'));
+  }
+  // 出発駅・到着駅
+  const stSelects = async () => {
+    const all = (await selectsInfo(page)).filter((s) => s.visible && findStation(s.opts, '新宿') && findStation(s.opts, '小田原'));
+    return all.map((s) => page.locator('select').nth(s.i));
+  };
+  for (const [key, n, name] of [['from', 0, FROM], ['to', 1, TO]]) {
+    let loc = cfg.css[key] ? page.locator(cfg.css[key]).first() : null;
+    if (!loc || !(await loc.count())) loc = (await stSelects())[n];
+    if (!loc) throw new Error('駅のプルダウンが見つかりません');
+    const opt = findStation(await optionsOf(loc), name);
+    if (!opt) throw new Error(`駅「${name}」が選択肢にありません（${(await optionsOf(loc)).map((o) => o.t).join('、')}）`);
+    await loc.selectOption(opt.v);
     await settle(page);
   }
 
-  // おとな・こども（数字だけのプルダウン。1つ目がおとな、2つ目がこども）
+  // おとな・こども
   const nums = (await selectsInfo(page)).filter((s) => s.visible && s.opts.length && s.opts.every((o) => /^\d{1,2}$/.test(o.t)));
-  for (const [s, n, what] of [[nums[0], T.adults, 'おとな'], [nums[1], T.children, 'こども']]) {
-    if (!s) {
+  for (const [key, idx, n, what] of [['adults', 0, T.adults, 'おとな'], ['children', 1, T.children, 'こども']]) {
+    let loc = cfg.css[key] ? page.locator(cfg.css[key]).first() : null;
+    if (!loc || !(await loc.count())) loc = nums[idx] ? page.locator('select').nth(nums[idx].i) : null;
+    if (!loc) {
       if ((what === 'おとな' && n !== 1) || (what === 'こども' && n > 0)) throw new Error(`${what}の人数欄が見つかりません`);
       continue;
     }
-    const o = s.opts.find((x) => parseInt(x.t, 10) === n);
+    const o = (await optionsOf(loc)).find((x) => parseInt(x.t, 10) === n);
     if (!o) throw new Error(`${what} ${n}人 は選択できません`);
-    await page.locator('select').nth(s.i).selectOption(o.v);
+    await loc.selectOption(o.v);
   }
+  await dumpDom(page, '検索条件を入れた後');
 }
 
 // ---------- 検索結果 ----------
