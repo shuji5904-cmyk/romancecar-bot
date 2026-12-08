@@ -1,4 +1,5 @@
 name: ロマンスカー監視
+run-name: "${{ inputs.date }} ${{ inputs.direction == '新宿着' && format('{0}→新宿', inputs.station) || format('新宿→{0}', inputs.station) }} ${{ inputs.time_from }}-${{ inputs.time_to }} ${{ inputs.mode }}"
 
 on:
   workflow_dispatch:

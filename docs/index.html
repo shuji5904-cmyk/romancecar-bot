@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ロマンスカー監視">
+<meta name="theme-color" content="#c8462a">
+<title>ロマンスカー監視</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f3ef,#17120f);--card:light-dark(#fff,#241c18);--ink:light-dark(#1d1714,#f3ece6);--sub:light-dark(#6f625a,#b5a69c);--line:light-dark(#e4dbd3,#3a2f29);--red:#c8462a;--red2:light-dark(#fbe9e3,#3b201a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{background:var(--red);color:#fff;padding:18px 18px 16px}
+header h1{margin:0;font-size:22px;letter-spacing:.02em}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+main{max-width:560px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:14px;color:var(--sub);margin:0 0 10px;font-weight:600}
+label.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+label.row:first-of-type{border-top:0}
+label.row span{flex:none;font-weight:600}
+input,select{font:inherit;font-size:17px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-height:44px;width:60%;text-align:right}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.seg{display:grid;grid-template-columns:repeat(var(--n,2),1fr);gap:6px;background:var(--bg);border-radius:12px;padding:4px}
+.seg input{display:none}
+.seg label{text-align:center;padding:10px 4px;border-radius:9px;font-weight:600;min-height:44px;display:grid;place-items:center;font-size:15px}
+.seg input:checked+label{background:var(--red);color:#fff}
+.hint{font-size:13px;color:var(--sub);margin:8px 0 0}
+.go{width:100%;border:0;border-radius:14px;background:var(--red);color:#fff;font-family:inherit;font-weight:700;font-size:18px;padding:18px;min-height:56px}
+.go:disabled{opacity:.5}
+.msg{margin:12px 0 0;padding:12px;border-radius:10px;font-size:15px;display:none}
+.msg.ok{display:block;background:light-dark(#e6f4ea,#173222)}
+.msg.ng{display:block;background:var(--red2)}
+.run{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
+.run:first-child{border-top:0}
+.run small{display:block;color:var(--sub);font-size:13px}
+.stop{flex:none;border:1px solid var(--red);color:var(--red);background:transparent;border-radius:10px;padding:8px 14px;font-family:inherit;font-weight:600;font-size:15px;min-height:40px}
+details summary{cursor:pointer;color:var(--sub);font-size:14px;padding:4px 0}
+details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>ロマンスカー監視</h1>
+  <p>空席が出たら特急ポイントで自動購入（一般席・おとな1名）</p>
+</header>
+<main>
+  <form id="f">
+    <div class="card">
+      <h2>乗車日と時間帯</h2>
+      <label class="row"><span>乗車日</span><input type="date" id="date" required></label>
+      <label class="row"><span>この時刻以降に出発</span><input type="time" id="from" value="07:00" required></label>
+      <label class="row"><span>この時刻までに出発</span><input type="time" id="to" value="09:00" required></label>
+    </div>
+
+    <div class="card">
+      <h2>区間</h2>
+      <div class="seg" style="--n:2">
+        <input type="radio" name="dir" id="d1" value="新宿着" checked><label for="d1">→ 新宿へ</label>
+        <input type="radio" name="dir" id="d2" value="新宿発"><label for="d2">新宿から →</label>
+      </div>
+      <label class="row" style="margin-top:8px"><span id="stLabel">乗る駅</span>
+        <select id="station"></select>
+      </label>
+    </div>
+
+    <div class="card">
+      <h2>モード</h2>
+      <div class="seg" style="--n:3">
+        <input type="radio" name="mode" id="m1" value="purchase" checked><label for="m1">自動購入</label>
+        <input type="radio" name="mode" id="m2" value="dryrun"><label for="m2">購入直前まで</label>
+        <input type="radio" name="mode" id="m3" value="probe"><label for="m3">1回照会</label>
+      </div>
+    </div>
+
+    <button class="go" id="go" type="submit">監視を開始</button>
+    <div class="msg" id="msg"></div>
+  </form>
+
+  <div class="card" style="margin-top:14px">
+    <h2>実行中の監視</h2>
+    <div id="runs"><p class="hint">読み込み中…</p></div>
+  </div>
+
+  <div class="card">
+    <details id="tokBox">
+      <summary>GitHub トークンの設定</summary>
+      <p class="hint">最初に一度だけ、作ったトークン（github_pat_…）を貼り付けてください。このiPhoneのブラウザにだけ保存されます。</p>
+      <input type="password" id="token" placeholder="github_pat_..." autocomplete="off">
+    </details>
+  </div>
+</main>
+
+<script>
+{
+const REPO = 'shuji5904-cmyk/romancecar-bot';
+const API = `https://api.github.com/repos/${REPO}/actions`;
+const STATIONS = ['箱根湯本','小田原','松田','秦野','伊勢原','本厚木','海老名','相模大野','町田','新百合ケ丘','成城学園前','大和','藤沢','片瀬江ノ島','北千住','大手町','霞ケ関','表参道','駿河小山','御殿場'];
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+$('station').innerHTML = STATIONS.map((s) => `<option>${s}</option>`).join('');
+
+// 今日（日本時間）を初期値に
+const now = new Date();
+const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+$('date').min = today;
+$('date').value = today;
+
+// 前回の入力を復元
+$('station').value = store.get('station', '秦野');
+$('from').value = store.get('from', '07:00');
+$('to').value = store.get('to', '09:00');
+const dir = store.get('dir', '新宿着');
+document.querySelector(`input[name=dir][value="${dir}"]`).checked = true;
+$('token').value = store.get('token', '');
+if (!$('token').value) $('tokBox').open = true;
+
+const updLabel = () => { $('stLabel').textContent = document.querySelector('input[name=dir]:checked').value === '新宿着' ? '乗る駅' : '降りる駅'; };
+document.querySelectorAll('input[name=dir]').forEach((r) => r.addEventListener('change', updLabel));
+updLabel();
+$('token').addEventListener('change', () => { store.set('token', $('token').value.trim()); loadRuns(); });
+
+const headers = () => ({ Authorization: `Bearer ${$('token').value.trim()}`, Accept: 'application/vnd.github+json' });
+
+function show(ok, text) {
+  const m = $('msg');
+  m.className = 'msg ' + (ok ? 'ok' : 'ng');
+  m.textContent = text;
+}
+
+$('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const token = $('token').value.trim();
+  if (!token) { $('tokBox').open = true; show(false, '先にGitHubトークンを設定してください（一番下）。'); return; }
+  const from = $('from').value, to = $('to').value;
+  if (from > to) { show(false, '時間帯の始まりが終わりより後になっています。'); return; }
+  const inputs = {
+    date: $('date').value,
+    direction: document.querySelector('input[name=dir]:checked').value,
+    station: $('station').value,
+    time_from: from.replace(':', ''),
+    time_to: to.replace(':', ''),
+    mode: document.querySelector('input[name=mode]:checked').value,
+  };
+  store.set('station', inputs.station); store.set('from', from); store.set('to', to); store.set('dir', inputs.direction);
+  $('go').disabled = true;
+  try {
+    const r = await fetch(`${API}/workflows/watch.yml/dispatches`, { method: 'POST', headers: headers(), body: JSON.stringify({ ref: 'main', inputs }) });
+    if (r.status === 204) {
+      const [, mo, d] = inputs.date.split('-').map(Number);
+      const sec = inputs.direction === '新宿着' ? `${inputs.station}→新宿` : `新宿→${inputs.station}`;
+      show(true, `監視を依頼しました：${mo}/${d} ${sec} ${from}〜${to}。まもなく ntfy に「監視を開始しました」が届きます。`);
+      setTimeout(loadRuns, 4000);
+    } else if (r.status === 401 || r.status === 403) {
+      show(false, 'トークンが正しくないか、期限切れです。作り直して貼り付けてください。');
+    } else {
+      show(false, `開始できませんでした（エラー ${r.status}）。`);
+    }
+  } catch {
+    show(false, '通信できませんでした。電波の良いところでもう一度押してください。');
+  } finally {
+    $('go').disabled = false;
+  }
+});
+
+async function loadRuns() {
+  const box = $('runs');
+  if (!$('token').value.trim()) { box.innerHTML = '<p class="hint">トークンを設定すると表示されます。</p>'; return; }
+  try {
+    const lists = await Promise.all(['in_progress', 'queued'].map((s) =>
+      fetch(`${API}/workflows/watch.yml/runs?status=${s}&per_page=20`, { headers: headers() }).then((r) => r.ok ? r.json() : { workflow_runs: [] })));
+    const runs = lists.flatMap((l) => l.workflow_runs || []);
+    if (!runs.length) { box.innerHTML = '<p class="hint">実行中の監視はありません。</p>'; return; }
+    box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(r.display_title)}<small>${r.status === 'queued' ? '待機中' : '監視中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="stop" data-id="${Number(r.id)}">停止</button></div>`).join('');
+  } catch {
+    box.innerHTML = '<p class="hint">読み込めませんでした。</p>';
+  }
+}
+
+$('runs').addEventListener('click', async (e) => {
+  const b = e.target.closest('.stop');
+  if (!b) return;
+  b.disabled = true; b.textContent = '停止中…';
+  await fetch(`${API}/runs/${b.dataset.id}/cancel`, { method: 'POST', headers: headers() }).catch(() => {});
+  setTimeout(loadRuns, 3000);
+});
+
+loadRuns();
+setInterval(loadRuns, 30000);
+}
+</script>
+</body>
+</html>
