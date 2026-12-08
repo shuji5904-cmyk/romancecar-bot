@@ -32,7 +32,8 @@ function seatMapScript(trainId) {
   }
   document.getElementById('seatmap_choice_id').addEventListener('change', (e) => {
     document.getElementById('cars').style.display = e.target.checked ? 'block' : 'none';
-    if (e.target.checked) render(1);
+    const first = document.querySelector('.carriage_radio');
+    if (e.target.checked && first) render(+first.value);
   });
   document.querySelectorAll('.carriage_radio').forEach((r) => r.addEventListener('change', () => render(+r.value)));
   </script>`;
@@ -43,6 +44,7 @@ function detailPage(q, change) {
   const [, mo, d] = q.get('date').split('/').map(Number);
   const fee = 700 * (+q.get('a') + +q.get('c'));
   const cars = Array.from({ length: t[4] }, (_, i) => i + 1)
+    .filter((c) => Array.from({ length: 14 }, (_, r) => COLS.some((col) => !t[5](c, r + 1, col))).some(Boolean))
     .map((c) => `<input type="radio" name="changeCarriage-1" value="${c}" id="carriage-${String(c).padStart(2, '0')}-1" class="carriage_radio" style="display:none"><label for="carriage-${String(c).padStart(2, '0')}-1" class="changeCarriage btn"><span class="carriage-number">${c}</span></label>`).join(' ');
   const btn = change ? '変更' : '購入';
   return `<h2>${change ? '列車変更 条件入力' : '新規購入 条件入力'}</h2><table><tr><th>乗車日</th><td>${String(mo).padStart(2, '0')}月${String(d).padStart(2, '0')}日(日)</td></tr><tr><th>列車名</th><td>${t[0]}</td></tr>

@@ -401,44 +401,9 @@ function verifyDetail(text) {
 const CAR_ORDER = [5, 8, 9, 10, 4, 6, 7, 3, 2, 1];
 const COLS_WINDOW = T.windowSide === 'D' ? ['D', 'A'] : ['A', 'D'];
 const COLS_AISLE = T.windowSide === 'D' ? ['C', 'B'] : ['B', 'C'];
-function seatRank(car, col, cars) {
-  const ci = cars.indexOf(car);
-  const tier = COLS_WINDOW.includes(col) ? 0 : 1;
-  const colIdx = tier === 0 ? COLS_WINDOW.indexOf(col) : COLS_AISLE.indexOf(col);
-  return tier * 10000 + (ci < 0 ? 999 : ci) * 10 + colIdx;
-}
 
-async function readCarSeats(page) {
-  return page.evaluate(() => {
-    const car = parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10);
-    const seats = [...document.querySelectorAll('input.seat_checkbox')]
-      .map((e) => {
-        const lab = e.nextElementSibling;
-        const m = (lab?.textContent || '').trim().match(/^(\d{1,2})([A-D])$/);
-        if (!m) return null;
-        const wheelchair = e.getAttribute('data-wheelchair') === 'true' || !!lab.querySelector('.icon-wc-seat');
-        return { id: e.id, row: +m[1], col: m[2], free: !e.disabled && !/disabled_seat/.test(e.className) && !wheelchair };
-      })
-      .filter(Boolean);
-    return { car, seats };
-  });
-}
 
-async function carsOnMap(page) {
-  return page.$$eval('label[for^="carriage-"]', (ls) => [...new Set(ls.map((l) => parseInt((l.getAttribute('for') || '').split('-')[1], 10)).filter((n) => n > 0))]);
-}
 
-async function showCar(page, n) {
-  const cur = parseInt((await page.locator('.seat_map_gousha_label').first().textContent().catch(() => '')) || '', 10);
-  if (cur === n) return true;
-  const lab = page.locator(`label[for^="carriage-${pad(n)}-"]`).filter({ visible: true }).first();
-  if (!(await lab.count())) return false;
-  const t0 = Date.now();
-  await lab.click();
-  await page.waitForFunction((x) => parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10) === x, n, { timeout: 8000 });
-  console.log(`  号車の切替: ${Date.now() - t0}ms`);
-  return true;
-}
 
 // 規則: 1) A/D列の空き席を号車の優先順に探す 2) 無ければ B/C列を同じ号車順で（allowAisle のときだけ）
 // current を渡すと、それより良い席のときだけ選ぶ（同じ列車での席の変更用）
@@ -448,50 +413,84 @@ async function pickSeat(page, opts) {
   console.log(`座席選び: ${Date.now() - t0}ms（号車を${r.scanned ?? '?'}両確認）`);
   return r;
 }
+// 号車の切り替え・空席の読み取り・座席のクリックを、ブラウザの中でまとめて行う（やり取りの待ち時間を減らすため）
 async function pickSeatInner(page, { allowAisle, current = null }) {
-  const map = page.locator('#seatmap_choice_id');
-  if (!(await map.count())) return { error: 'シートマップの選択欄が見つかりません' };
-  if (!(await map.isChecked())) {
-    const t0 = Date.now();
-    await map.check({ force: true });
-    await page.waitForSelector('.seat_map_gousha_label', { timeout: 10000 });
-    console.log(`  シートマップ表示: ${Date.now() - t0}ms`);
-  }
-  const exist = await carsOnMap(page);
-  const cars = [...CAR_ORDER.filter((c) => exist.includes(c)), ...exist.filter((c) => !CAR_ORDER.includes(c))];
-  const cache = {};
-  let best = null;
-  for (const car of cars) {
-    if (!(await showCar(page, car))) continue;
-    const { seats } = await readCarSeats(page);
-    cache[car] = seats;
-    for (const col of COLS_WINDOW) {
-      const st = seats.find((x) => x.free && x.col === col);
-      if (st) { best = { car, ...st }; break; }
-    }
-    if (best) break;
-  }
-  if (!best && allowAisle) {
+  if (!(await page.locator('#seatmap_choice_id').count())) return { error: 'シートマップの選択欄が見つかりません' };
+  const r = await page.evaluate(async ({ order, colsW, colsA, allowAisle, current }) => {
+    const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+    const curCar = () => parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10);
+    const waitFor = async (fn, ms, what) => {
+      const t0 = performance.now();
+      while (!fn()) {
+        if (performance.now() - t0 > ms) throw new Error(`${what}の表示を待ちきれませんでした`);
+        await sleep(25);
+      }
+    };
+    const times = [];
+    let t0 = performance.now();
+    const cb = document.querySelector('#seatmap_choice_id');
+    if (!cb.checked) cb.click();
+    await waitFor(() => !Number.isNaN(curCar()), 10000, 'シートマップ');
+    times.push(`表示${Math.round(performance.now() - t0)}`);
+    const exist = [...new Set([...document.querySelectorAll('label[for^="carriage-"]')].map((l) => parseInt((l.getAttribute('for') || '').split('-')[1], 10)).filter((n) => n > 0))];
+    const cars = [...order.filter((c) => exist.includes(c)), ...exist.filter((c) => !order.includes(c))];
+    const show = async (n) => {
+      if (curCar() === n) return true;
+      const lab = [...document.querySelectorAll(`label[for^="carriage-${String(n).padStart(2, '0')}-"]`)].find((l) => l.offsetParent !== null);
+      if (!lab) return false;
+      t0 = performance.now();
+      lab.click();
+      await waitFor(() => curCar() === n, 8000, `${n}号車`);
+      times.push(`${n}号車${Math.round(performance.now() - t0)}`);
+      return true;
+    };
+    const read = () => [...document.querySelectorAll('input.seat_checkbox')].map((e) => {
+      const lab = e.nextElementSibling;
+      const m = (lab?.textContent || '').trim().match(/^(\d{1,2})([A-D])$/);
+      if (!m) return null;
+      const wheelchair = e.getAttribute('data-wheelchair') === 'true' || !!lab.querySelector('.icon-wc-seat');
+      return { id: e.id, row: +m[1], col: m[2], free: !e.disabled && !/disabled_seat/.test(e.className) && !wheelchair };
+    }).filter(Boolean);
+    const rank = (car, col) => {
+      const ci = cars.indexOf(car);
+      const tier = colsW.includes(col) ? 0 : 1;
+      return tier * 10000 + (ci < 0 ? 999 : ci) * 10 + (tier === 0 ? colsW.indexOf(col) : colsA.indexOf(col));
+    };
+    const cache = {};
+    let best = null;
     for (const car of cars) {
-      for (const col of COLS_AISLE) {
-        const st = (cache[car] || []).find((x) => x.free && x.col === col);
+      if (!(await show(car))) continue;
+      const seats = read();
+      cache[car] = seats;
+      for (const col of colsW) {
+        const st = seats.find((x) => x.free && x.col === col);
         if (st) { best = { car, ...st }; break; }
       }
       if (best) break;
     }
-  }
-  const scanned = Object.keys(cache).length;
-  if (!best) return { none: true, scanned };
-  best.rank = seatRank(best.car, best.col, cars);
-  if (current && best.rank >= seatRank(current.car, current.col, cars)) return { none: true, notBetter: true, scanned };
-  await showCar(page, best.car);
-  await page.locator(`label[for="${best.id}"]`).click();
-  if (!(await page.locator(`#${best.id}`).isChecked().catch(() => false))) {
-    await page.locator(`#${best.id}`).check({ force: true }).catch(() => {});
-  }
-  if (!(await page.locator(`#${best.id}`).isChecked().catch(() => false))) return { error: '座席を選べませんでした' };
-  best.label = `${best.car}号車 ${best.row}${best.col}席`;
-  return { seat: best, scanned };
+    if (!best && allowAisle) {
+      for (const car of cars) {
+        for (const col of colsA) {
+          const st = (cache[car] || []).find((x) => x.free && x.col === col);
+          if (st) { best = { car, ...st }; break; }
+        }
+        if (best) break;
+      }
+    }
+    const scanned = Object.keys(cache).length;
+    if (!best) return { none: true, scanned, times };
+    best.rank = rank(best.car, best.col);
+    if (current && best.rank >= rank(current.car, current.col)) return { none: true, notBetter: true, scanned, times };
+    await show(best.car);
+    const input = document.getElementById(best.id);
+    if (!input.checked) document.querySelector(`label[for="${best.id}"]`)?.click();
+    if (!input.checked) input.click();
+    if (!input.checked) return { error: '座席を選べませんでした', scanned, times };
+    return { seat: best, scanned, times };
+  }, { order: CAR_ORDER, colsW: COLS_WINDOW, colsA: COLS_AISLE, allowAisle, current: current && current.car ? { car: current.car, col: current.col } : null });
+  if (r.times?.length) console.log(`  内訳(ms): ${r.times.join(' / ')}`);
+  if (r.seat) r.seat.label = `${r.seat.car}号車 ${r.seat.row}${r.seat.col}席`;
+  return r;
 }
 
 const windowOnlyNow = () => Date.now() < turboFrom;
@@ -775,35 +774,7 @@ async function maskedHtml(page, finder, label, max = 7000, marker = null) {
 }
 
 async function explore(page) {
-  await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
-  await settle(page);
-  await ensureLoggedIn(page);
-  await openSearch(page);
-  await fillSearch(page);
-  await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
-  const trains = await searchAll(page);
-  const t = trains.find((x) => trainAvailable(x));
-  if (!t) return console.log('空きのある列車なし');
-  const sel = page.locator(`[data-rcbot="${t.idx}"]`).first();
-  await sel.click().catch(() => sel.evaluate((e) => e.click()));
-  await settle(page);
-  const reqs = [];
-  page.on('request', (r) => reqs.push(`${r.method()} ${r.resourceType()} ${r.url().replace(/\d/g, '9').slice(0, 90)}`));
-  let t0 = Date.now();
-  await page.locator('#seatmap_choice_id').check({ force: true });
-  await page.waitForSelector('.seat_map_gousha_label', { timeout: 10000 });
-  console.log(`シートマップ表示: ${Date.now() - t0}ms / 通信 ${reqs.length}件 ${reqs.join(' | ')}`);
-  console.log('表示中の号車: ' + (await page.locator('.seat_map_gousha_label').first().textContent()));
-  for (const n of [5, 8, 9, 10, 4]) {
-    reqs.length = 0;
-    t0 = Date.now();
-    const ok = await showCar(page, n).catch((e) => 'err ' + e.message);
-    console.log(`${n}号車へ切替: ${Date.now() - t0}ms / 通信 ${reqs.length}件 ${reqs.join(' | ')} (${ok})`);
-  }
-  const scripts = await page.$$eval('#divInputSeatMap script', (ss) => ss.map((x) => x.textContent.replace(/\s+/g, ' ').replace(/\d/g, '9').slice(0, 600)));
-  console.log('シートマップ内のscript: ' + scripts.join(' || '));
-  const all = await page.$$eval('input.seat_checkbox', (es) => es.length);
-  console.log(`ページ内の座席チェックボックス数: ${all}`);
+  console.log('調査モードは現在使っていません');
 }
 
 async function dumpDomMasked(page, label) {
