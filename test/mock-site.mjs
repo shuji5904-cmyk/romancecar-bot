@@ -72,7 +72,7 @@ export function start(port = 0) {
       const [, mo, d] = q.get('date').split('/').map(Number);
       const fee = 700 * (+q.get('a') + +q.get('c'));
       const types = Object.keys(t[3]).filter((k) => !/\(0席\)/.test(k)).map((k) => k.replace(/\s*\(.*$/, ''));
-      return send(`<table><tr><th>乗車日</th><td>${mo}月${d}日(日)</td></tr><tr><th>列車名</th><td>${t[0]}</td></tr>
+      return send(`<table><tr><th>乗車日</th><td>${String(mo).padStart(2, '0')}月${String(d).padStart(2, '0')}日(日)</td></tr><tr><th>列車名</th><td>${t[0]}</td></tr>
         <tr><th>時間</th><td>${t[1]} ${stations[q.get('f')]} <svg width="10" height="10"></svg> ${t[2]} ${stations[q.get('t')]}</td></tr>
         <tr><th>人数</th><td>おとな: ${q.get('a')} / こども: ${q.get('c')}</td></tr><tr><th>特急料金</th><td>${fee} point</td></tr>
         <tr><th>特急ポイント残額</th><td>${state.balance.toLocaleString()} point</td></tr></table>

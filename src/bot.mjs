@@ -379,7 +379,8 @@ function parsePoints(text) {
 
 function verifyDetail(text) {
   const problems = [];
-  if (!text.includes(`${M}月${D}日`)) problems.push('乗車日');
+  // 「12月08日」のように0埋めされる場合と「12月8日」の両方に対応
+  if (!new RegExp(`(^|\\D)0?${M}月0?${D}日`).test(text)) problems.push('乗車日');
   const sec = text.match(/(\d{1,2}):(\d{2})\s*([^\d\s:]+)\s*[→⇒➞➔>]?\s*(\d{1,2}):(\d{2})\s*([^\d\s:]+)/);
   if (!sec || norm(sec[3]) !== norm(findStationName(FROM)) || norm(sec[6]) !== norm(findStationName(TO))) problems.push('区間');
   if (!new RegExp(`おとな\\s*[:：]\\s*${T.adults}\\b`).test(text)) problems.push('おとなの人数');

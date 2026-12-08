@@ -11,7 +11,7 @@ function run(mode, extra = {}) {
     const env = {
       ...process.env,
       START_URL: url, LOGIN_ID: '12345', LOGIN_PW: 'pass',
-      TARGET_DATE: '2099-12-20', DIRECTION: '新宿着', STATION: '秦野',
+      TARGET_DATE: '2099-12-08', DIRECTION: '新宿着', STATION: '秦野',
       TIME_FROM: '0800', TIME_TO: '0830', ADULTS: '1', CHILDREN: '0',
       MODE: mode, INTERVAL_SEC: '60', OUT_DIR: `test/out-${mode}`, NTFY_TOPIC: '', TEST_FAST: '1',
       ...extra,
