@@ -433,8 +433,10 @@ async function showCar(page, n) {
   if (cur === n) return true;
   const lab = page.locator(`label[for^="carriage-${pad(n)}-"]`).filter({ visible: true }).first();
   if (!(await lab.count())) return false;
+  const t0 = Date.now();
   await lab.click();
   await page.waitForFunction((x) => parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10) === x, n, { timeout: 8000 });
+  console.log(`  号車の切替: ${Date.now() - t0}ms`);
   return true;
 }
 
@@ -450,8 +452,10 @@ async function pickSeatInner(page, { allowAisle, current = null }) {
   const map = page.locator('#seatmap_choice_id');
   if (!(await map.count())) return { error: 'シートマップの選択欄が見つかりません' };
   if (!(await map.isChecked())) {
+    const t0 = Date.now();
     await map.check({ force: true });
     await page.waitForSelector('.seat_map_gousha_label', { timeout: 10000 });
+    console.log(`  シートマップ表示: ${Date.now() - t0}ms`);
   }
   const exist = await carsOnMap(page);
   const cars = [...CAR_ORDER.filter((c) => exist.includes(c)), ...exist.filter((c) => !CAR_ORDER.includes(c))];
