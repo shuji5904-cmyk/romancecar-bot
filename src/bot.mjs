@@ -1093,7 +1093,8 @@ try {
         console.log(`[${new Date().toISOString()}] #${tries} ${e.message}（発売前の可能性）`);
       } else {
         errors++;
-        console.log(`[${new Date().toISOString()}] #${tries} エラー: ${e.message}`);
+        const where = `${page.url().replace(/[?#].*/, '').replace(/\d/g, '9')} 「${(await page.title().catch(() => '')).slice(0, 40)}」 ${((await bodyText(page).catch(() => '')).match(/(メンテナンス|サービス時間|利用時間|時間外|ご利用いただけません)[^\n]{0,40}/) || [''])[0]}`;
+        console.log(`[${new Date().toISOString()}] #${tries} エラー: ${e.message} @ ${where}`);
         const shot = await snap(page, `error-${errors}`, true);
         if (T.mode === 'probe' || errors === 5) {
           await notify('エラーが続いています', `${LABEL}\n${e.message}\n画面が変わった可能性があります。監視は続けます。`, { priority: 'high', tags: 'warning', file: shot });
