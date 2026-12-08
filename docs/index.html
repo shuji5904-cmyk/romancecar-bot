@@ -91,8 +91,8 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
       <div class="card">
         <h2>乗車日と時間帯</h2>
         <label class="row" id="dateRow"><span>乗車日</span><input type="date" id="date" required></label>
-        <label class="row"><span>この時刻以降に出発</span><input type="time" id="from" value="07:00" required></label>
-        <label class="row"><span>この時刻までに出発</span><input type="time" id="to" value="09:00" required></label>
+        <label class="row"><span>出発時刻</span><input type="time" id="from" value="07:00" required></label>
+        <p class="hint" id="toHint"></p>
       </div>
       <div class="card">
         <h2>区間</h2>
@@ -184,7 +184,11 @@ $('date').min = todayStr();
 $('date').value = todayStr();
 $('station').value = store.get('station', '秦野');
 $('from').value = store.get('from', '07:00');
-$('to').value = store.get('to', '09:00');
+// 出発時刻から30分後までに出発する列車が対象（日付をまたぐ場合は 23:59 まで）
+const plus30 = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const t = Math.min(h * 60 + m + 30, 23 * 60 + 59); return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; };
+const updTo = () => { $('toHint').textContent = $('from').value ? `${$('from').value}〜${plus30($('from').value)} に出発する列車が対象です。` : ''; };
+$('from').addEventListener('input', updTo);
+updTo();
 document.querySelector(`input[name=dir][value="${store.get('dir', '新宿着')}"]`).checked = true;
 document.querySelector(`input[name=side][value="${store.get('side', 'A')}"]`).checked = true;
 $('token').value = store.get('token', '');
@@ -263,8 +267,7 @@ async function dispatch(inputs, msgEl, okText) {
 
 $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const from = $('from').value, to = $('to').value;
-  if (from > to) { show($('msg'), false, '時間帯の始まりが終わりより後になっています。'); return; }
+  const from = $('from').value, to = plus30(from);
   const multi = isMulti();
   if (multi && !picked.size) { show($('msg'), false, '日付を1日以上選んでください。'); return; }
   const kind = document.querySelector('input[name=mode]:checked').value;
@@ -276,7 +279,7 @@ $('f').addEventListener('submit', async (e) => {
     mode: multi ? `multi_${kind}` : kind,
     window_side: document.querySelector('input[name=side]:checked').value,
   };
-  store.set('station', inputs.station); store.set('from', from); store.set('to', to); store.set('dir', inputs.direction); store.set('side', inputs.window_side);
+  store.set('station', inputs.station); store.set('from', from);  store.set('dir', inputs.direction); store.set('side', inputs.window_side);
   const sec = inputs.direction === '新宿着' ? `${inputs.station}→新宿` : `新宿→${inputs.station}`;
   $('go').disabled = true;
   await dispatch(inputs, $('msg'), multi
