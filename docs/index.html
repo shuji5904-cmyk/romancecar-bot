@@ -11,10 +11,14 @@
 :root{color-scheme:light dark;--bg:light-dark(#f6f3ef,#17120f);--card:light-dark(#fff,#241c18);--ink:light-dark(#1d1714,#f3ece6);--sub:light-dark(#6f625a,#b5a69c);--line:light-dark(#e4dbd3,#3a2f29);--red:#c8462a;--red2:light-dark(#fbe9e3,#3b201a)}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-header{background:var(--red);color:#fff;padding:18px 18px 16px}
+header{background:var(--red);color:#fff;padding:18px 18px 0}
 header h1{margin:0;font-size:22px;letter-spacing:.02em}
 header p{margin:4px 0 0;font-size:13px;opacity:.85}
+.tabs{display:flex;gap:4px;margin-top:14px}
+.tabs button{flex:1;border:0;background:transparent;color:#fff;opacity:.75;font-family:inherit;font-weight:700;font-size:16px;padding:12px 4px;border-bottom:3px solid transparent;min-height:46px}
+.tabs button[aria-selected=true]{opacity:1;border-bottom-color:#fff}
 main{max-width:560px;margin:0 auto;padding:16px}
+[hidden]{display:none!important}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
 .card h2{font-size:14px;color:var(--sub);margin:0 0 10px;font-weight:600}
 label.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
@@ -29,55 +33,88 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--red);outli
 .hint{font-size:13px;color:var(--sub);margin:8px 0 0}
 .go{width:100%;border:0;border-radius:14px;background:var(--red);color:#fff;font-family:inherit;font-weight:700;font-size:18px;padding:18px;min-height:56px}
 .go:disabled{opacity:.5}
+.sub-btn{border:1px solid var(--red);color:var(--red);background:transparent;border-radius:10px;padding:8px 14px;font-family:inherit;font-weight:600;font-size:15px;min-height:40px}
 .msg{margin:12px 0 0;padding:12px;border-radius:10px;font-size:15px;display:none}
 .msg.ok{display:block;background:light-dark(#e6f4ea,#173222)}
 .msg.ng{display:block;background:var(--red2)}
 .run{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);font-size:15px}
 .run:first-child{border-top:0}
 .run small{display:block;color:var(--sub);font-size:13px}
-.stop{flex:none;border:1px solid var(--red);color:var(--red);background:transparent;border-radius:10px;padding:8px 14px;font-family:inherit;font-weight:600;font-size:15px;min-height:40px}
 details summary{cursor:pointer;color:var(--sub);font-size:14px;padding:4px 0}
 details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
+.tk{border-top:1px solid var(--line);padding:14px 0}
+.tk:first-child{border-top:0;padding-top:4px}
+.tk-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.tk-when{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums}
+.tk-badge{flex:none;font-size:12px;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--sub)}
+.tk-route{font-size:16px;margin-top:2px}
+.tk-meta{font-size:14px;color:var(--sub);margin-top:2px}
+.tk-seat{display:inline-block;margin-top:6px;background:var(--red2);border-radius:8px;padding:4px 10px;font-weight:700;font-size:15px}
+.tk-actions{margin-top:10px}
+.chg{margin-top:10px;background:var(--bg);border-radius:12px;padding:12px}
+.chg label.row{border-top-color:var(--line)}
+.chg input,.chg select{background:var(--card)}
+.chg .go{font-size:16px;padding:14px;min-height:48px;margin-top:10px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
 <header>
   <h1>ロマンスカー監視</h1>
-  <p>空席が出たら特急ポイントで自動購入（一般席・おとな1名）</p>
+  <p>特急ポイントで自動購入・自動変更（一般席・おとな1名）</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabBuy" aria-selected="true">新しく買う</button>
+    <button role="tab" id="tabTickets" aria-selected="false">購入済みのきっぷ</button>
+  </div>
 </header>
 <main>
-  <form id="f">
-    <div class="card">
-      <h2>乗車日と時間帯</h2>
-      <label class="row"><span>乗車日</span><input type="date" id="date" required></label>
-      <label class="row"><span>この時刻以降に出発</span><input type="time" id="from" value="07:00" required></label>
-      <label class="row"><span>この時刻までに出発</span><input type="time" id="to" value="09:00" required></label>
-    </div>
-
-    <div class="card">
-      <h2>区間</h2>
-      <div class="seg" style="--n:2">
-        <input type="radio" name="dir" id="d1" value="新宿着" checked><label for="d1">→ 新宿へ</label>
-        <input type="radio" name="dir" id="d2" value="新宿発"><label for="d2">新宿から →</label>
+  <!-- 新しく買う -->
+  <section id="paneBuy">
+    <form id="f">
+      <div class="card">
+        <h2>乗車日と時間帯</h2>
+        <label class="row"><span>乗車日</span><input type="date" id="date" required></label>
+        <label class="row"><span>この時刻以降に出発</span><input type="time" id="from" value="07:00" required></label>
+        <label class="row"><span>この時刻までに出発</span><input type="time" id="to" value="09:00" required></label>
       </div>
-      <label class="row" style="margin-top:8px"><span id="stLabel">乗る駅</span>
-        <select id="station"></select>
-      </label>
-    </div>
-
-    <div class="card">
-      <h2>モード</h2>
-      <div class="seg" style="--n:3">
-        <input type="radio" name="mode" id="m1" value="purchase" checked><label for="m1">自動購入</label>
-        <input type="radio" name="mode" id="m2" value="dryrun"><label for="m2">購入直前まで</label>
-        <input type="radio" name="mode" id="m3" value="probe"><label for="m3">1回照会</label>
+      <div class="card">
+        <h2>区間</h2>
+        <div class="seg" style="--n:2">
+          <input type="radio" name="dir" id="d1" value="新宿着" checked><label for="d1">→ 新宿へ</label>
+          <input type="radio" name="dir" id="d2" value="新宿発"><label for="d2">新宿から →</label>
+        </div>
+        <label class="row" style="margin-top:8px"><span id="stLabel">乗る駅</span><select id="station"></select></label>
       </div>
-    </div>
+      <div class="card">
+        <h2>窓側の座席（A列・D列）はどちらを優先？</h2>
+        <div class="seg" style="--n:2">
+          <input type="radio" name="side" id="s1" value="A" checked><label for="s1">A列</label>
+          <input type="radio" name="side" id="s2" value="D"><label for="s2">D列</label>
+        </div>
+        <p class="hint">号車は 5→8→9→10→4→6→7→3→2→1 の順で探します。出発20分前までは窓側（A・D列）だけ、20分前からは通路側（B・C列）も買います。</p>
+      </div>
+      <div class="card">
+        <h2>モード</h2>
+        <div class="seg" style="--n:3">
+          <input type="radio" name="mode" id="m1" value="purchase" checked><label for="m1">自動購入</label>
+          <input type="radio" name="mode" id="m2" value="dryrun"><label for="m2">購入直前まで</label>
+          <input type="radio" name="mode" id="m3" value="probe"><label for="m3">1回照会</label>
+        </div>
+      </div>
+      <button class="go" id="go" type="submit">監視を開始</button>
+      <div class="msg" id="msg"></div>
+    </form>
+  </section>
 
-    <button class="go" id="go" type="submit">監視を開始</button>
-    <div class="msg" id="msg"></div>
-  </form>
+  <!-- 購入済みのきっぷ -->
+  <section id="paneTickets" hidden>
+    <div class="card">
+      <div class="tk-head"><h2 style="margin:0">今日以降のきっぷ</h2><button class="sub-btn" id="refresh" type="button">最新に更新</button></div>
+      <p class="hint" id="tkInfo"></p>
+      <div id="tickets"></div>
+      <div class="msg" id="tkMsg"></div>
+    </div>
+  </section>
 
   <div class="card" style="margin-top:14px">
     <h2>実行中の監視</h2>
@@ -85,10 +122,13 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
   </div>
 
   <div class="card">
-    <details id="tokBox">
-      <summary>GitHub トークンの設定</summary>
-      <p class="hint">最初に一度だけ、作ったトークン（github_pat_…）を貼り付けてください。このiPhoneのブラウザにだけ保存されます。</p>
+    <details id="setBox">
+      <summary>設定（最初に一度だけ）</summary>
+      <p class="hint">GitHub トークン（github_pat_…）</p>
       <input type="password" id="token" placeholder="github_pat_..." autocomplete="off">
+      <p class="hint">ntfy のトピック名（きっぷ一覧の表示に使います）</p>
+      <input type="text" id="topic" placeholder="rc-..." autocomplete="off" autocapitalize="off">
+      <p class="hint">どちらもこのiPhoneのブラウザにだけ保存されます。</p>
     </details>
   </div>
 </main>
@@ -103,73 +143,184 @@ const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const todayStr = () => { const n = new Date(); return `${n.getFullYear()}-${pad(n.getMonth() + 1)}-${pad(n.getDate())}`; };
+const WD = '日月火水木金土';
+const fmtDate = (s) => { const [y, m, d] = s.split('-').map(Number); return `${m}/${d}(${WD[new Date(y, m - 1, d).getDay()]})`; };
 
+// ---- タブ ----
+function showTab(t) {
+  $('tabBuy').setAttribute('aria-selected', t === 'buy');
+  $('tabTickets').setAttribute('aria-selected', t === 'tickets');
+  $('paneBuy').hidden = t !== 'buy';
+  $('paneTickets').hidden = t !== 'tickets';
+  store.set('tab', t);
+  if (t === 'tickets') loadTickets();
+}
+$('tabBuy').addEventListener('click', () => showTab('buy'));
+$('tabTickets').addEventListener('click', () => showTab('tickets'));
+
+// ---- 新しく買う ----
 $('station').innerHTML = STATIONS.map((s) => `<option>${s}</option>`).join('');
-
-// 今日（日本時間）を初期値に
-const now = new Date();
-const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-$('date').min = today;
-$('date').value = today;
-
-// 前回の入力を復元
+$('date').min = todayStr();
+$('date').value = todayStr();
 $('station').value = store.get('station', '秦野');
 $('from').value = store.get('from', '07:00');
 $('to').value = store.get('to', '09:00');
-const dir = store.get('dir', '新宿着');
-document.querySelector(`input[name=dir][value="${dir}"]`).checked = true;
+document.querySelector(`input[name=dir][value="${store.get('dir', '新宿着')}"]`).checked = true;
+document.querySelector(`input[name=side][value="${store.get('side', 'A')}"]`).checked = true;
 $('token').value = store.get('token', '');
-if (!$('token').value) $('tokBox').open = true;
+$('topic').value = store.get('topic', '');
+if (!$('token').value || !$('topic').value) $('setBox').open = true;
 
 const updLabel = () => { $('stLabel').textContent = document.querySelector('input[name=dir]:checked').value === '新宿着' ? '乗る駅' : '降りる駅'; };
 document.querySelectorAll('input[name=dir]').forEach((r) => r.addEventListener('change', updLabel));
 updLabel();
 $('token').addEventListener('change', () => { store.set('token', $('token').value.trim()); loadRuns(); });
+$('topic').addEventListener('change', () => { store.set('topic', $('topic').value.trim()); });
 
 const headers = () => ({ Authorization: `Bearer ${$('token').value.trim()}`, Accept: 'application/vnd.github+json' });
+function show(el, ok, text) { el.className = 'msg ' + (ok ? 'ok' : 'ng'); el.textContent = text; }
 
-function show(ok, text) {
-  const m = $('msg');
-  m.className = 'msg ' + (ok ? 'ok' : 'ng');
-  m.textContent = text;
+async function dispatch(inputs, msgEl, okText) {
+  if (!$('token').value.trim()) { $('setBox').open = true; show(msgEl, false, '先に設定でGitHubトークンを入れてください（一番下）。'); return false; }
+  try {
+    const r = await fetch(`${API}/workflows/watch.yml/dispatches`, { method: 'POST', headers: headers(), body: JSON.stringify({ ref: 'main', inputs }) });
+    if (r.status === 204) { show(msgEl, true, okText); setTimeout(loadRuns, 4000); return true; }
+    show(msgEl, false, r.status === 401 || r.status === 403 ? 'トークンが正しくないか、期限切れです。作り直して設定してください。' : `開始できませんでした（エラー ${r.status}）。`);
+  } catch {
+    show(msgEl, false, '通信できませんでした。電波の良いところでもう一度押してください。');
+  }
+  return false;
 }
 
 $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const token = $('token').value.trim();
-  if (!token) { $('tokBox').open = true; show(false, '先にGitHubトークンを設定してください（一番下）。'); return; }
   const from = $('from').value, to = $('to').value;
-  if (from > to) { show(false, '時間帯の始まりが終わりより後になっています。'); return; }
+  if (from > to) { show($('msg'), false, '時間帯の始まりが終わりより後になっています。'); return; }
   const inputs = {
     date: $('date').value,
     direction: document.querySelector('input[name=dir]:checked').value,
     station: $('station').value,
-    time_from: from.replace(':', ''),
-    time_to: to.replace(':', ''),
+    time_from: from.replace(':', ''), time_to: to.replace(':', ''),
     mode: document.querySelector('input[name=mode]:checked').value,
+    window_side: document.querySelector('input[name=side]:checked').value,
   };
-  store.set('station', inputs.station); store.set('from', from); store.set('to', to); store.set('dir', inputs.direction);
+  store.set('station', inputs.station); store.set('from', from); store.set('to', to); store.set('dir', inputs.direction); store.set('side', inputs.window_side);
+  const sec = inputs.direction === '新宿着' ? `${inputs.station}→新宿` : `新宿→${inputs.station}`;
   $('go').disabled = true;
-  try {
-    const r = await fetch(`${API}/workflows/watch.yml/dispatches`, { method: 'POST', headers: headers(), body: JSON.stringify({ ref: 'main', inputs }) });
-    if (r.status === 204) {
-      const [, mo, d] = inputs.date.split('-').map(Number);
-      const sec = inputs.direction === '新宿着' ? `${inputs.station}→新宿` : `新宿→${inputs.station}`;
-      show(true, `監視を依頼しました：${mo}/${d} ${sec} ${from}〜${to}。まもなく ntfy に「監視を開始しました」が届きます。`);
-      setTimeout(loadRuns, 4000);
-    } else if (r.status === 401 || r.status === 403) {
-      show(false, 'トークンが正しくないか、期限切れです。作り直して貼り付けてください。');
-    } else {
-      show(false, `開始できませんでした（エラー ${r.status}）。`);
-    }
-  } catch {
-    show(false, '通信できませんでした。電波の良いところでもう一度押してください。');
-  } finally {
-    $('go').disabled = false;
-  }
+  await dispatch(inputs, $('msg'), `監視を依頼しました：${fmtDate(inputs.date)} ${sec} ${from}〜${to}。まもなく ntfy に「監視を開始しました」が届きます。`);
+  $('go').disabled = false;
 });
 
+// ---- 購入済みのきっぷ ----
+let tickets = [];
+async function fetchTicketData(sinceSec) {
+  const topic = $('topic').value.trim();
+  if (!topic) return null;
+  const r = await fetch(`https://ntfy.sh/${encodeURIComponent(topic)}-data/json?poll=1&since=${sinceSec || '30d'}`);
+  if (!r.ok) return null;
+  const msgs = (await r.text()).split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.event === 'message' && m.title === 'tickets');
+  const last = msgs[msgs.length - 1];
+  return last ? JSON.parse(last.message) : null;
+}
+
+async function loadTickets() {
+  if (!$('topic').value.trim()) { $('setBox').open = true; $('tickets').innerHTML = '<p class="hint">設定で ntfy のトピック名を入れてください。</p>'; return; }
+  try {
+    const d = await fetchTicketData();
+    if (!d) { $('tickets').innerHTML = '<p class="hint">まだ一覧がありません。「最新に更新」を押してください。</p>'; return; }
+    renderTickets(d);
+  } catch {
+    $('tickets').innerHTML = '<p class="hint">一覧を読み込めませんでした。</p>';
+  }
+}
+
+function renderTickets(d) {
+  const today = todayStr();
+  tickets = d.list.filter((t) => t.d >= today);
+  $('tkInfo').textContent = `${new Date(d.at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 時点`;
+  if (!tickets.length) { $('tickets').innerHTML = '<p class="hint">今日以降のきっぷはありません。</p>'; return; }
+  $('tickets').innerHTML = tickets.map((t, i) => {
+    const canChange = t.c && (t.t === '新宿' || t.f === '新宿');
+    return `<div class="tk">
+      <div class="tk-head"><div class="tk-when">${esc(fmtDate(t.d))} ${esc(t.dep)}</div><span class="tk-badge">${esc(t.st)}</span></div>
+      <div class="tk-route">${esc(t.f)} → ${esc(t.t)}（${esc(t.arr)}着）</div>
+      <div class="tk-meta">${esc(t.tr)}${t.ty && t.ty !== '一般席' ? '・' + esc(t.ty) : ''}</div>
+      <span class="tk-seat">${esc(t.s)}</span>
+      <div class="tk-actions">${canChange ? `<button class="sub-btn" type="button" data-chg="${i}">列車・座席を変更</button>` : '<span class="hint">このきっぷは変更できません</span>'}</div>
+      <div class="chg" id="chg${i}" hidden></div>
+    </div>`;
+  }).join('');
+}
+
+$('tickets').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-chg]');
+  if (b) return openChange(+b.dataset.chg);
+  const go = e.target.closest('[data-go]');
+  if (go) startChange(+go.dataset.go, go);
+});
+
+function openChange(i) {
+  const t = tickets[i];
+  const box = $('chg' + i);
+  if (!box.hidden) { box.hidden = true; return; }
+  const side = store.get('side', 'A');
+  box.innerHTML = `
+    <p class="hint" style="margin:0 0 6px">今のきっぷより良い席（窓側・号車の優先順）が空いたら変更します。別の列車に変えたいときは時間帯を広げてください。</p>
+    <label class="row"><span>乗車日</span><input type="date" id="cd${i}" value="${esc(t.d)}" min="${todayStr()}"></label>
+    <label class="row"><span>この時刻以降に出発</span><input type="time" id="cf${i}" value="${esc(t.dep)}"></label>
+    <label class="row"><span>この時刻までに出発</span><input type="time" id="ct${i}" value="${esc(t.dep)}"></label>
+    <div class="seg" style="--n:2;margin-top:8px">
+      <input type="radio" name="cs${i}" id="csa${i}" value="A" ${side === 'A' ? 'checked' : ''}><label for="csa${i}">A列優先</label>
+      <input type="radio" name="cs${i}" id="csd${i}" value="D" ${side === 'D' ? 'checked' : ''}><label for="csd${i}">D列優先</label>
+    </div>
+    <div class="seg" style="--n:2;margin-top:8px">
+      <input type="radio" name="cm${i}" id="cmc${i}" value="change" checked><label for="cmc${i}">自動変更</label>
+      <input type="radio" name="cm${i}" id="cmd${i}" value="change_dryrun"><label for="cmd${i}">変更直前まで</label>
+    </div>
+    <button class="go" type="button" data-go="${i}">変更の監視を開始</button>
+    <div class="msg" id="cmsg${i}"></div>`;
+  box.hidden = false;
+}
+
+async function startChange(i, btn) {
+  const t = tickets[i];
+  const from = $('cf' + i).value, to = $('ct' + i).value;
+  if (from > to) { show($('cmsg' + i), false, '時間帯の始まりが終わりより後になっています。'); return; }
+  const toShinjuku = t.t === '新宿';
+  const inputs = {
+    date: $('cd' + i).value,
+    direction: toShinjuku ? '新宿着' : '新宿発',
+    station: toShinjuku ? t.f : t.t,
+    time_from: from.replace(':', ''), time_to: to.replace(':', ''),
+    mode: document.querySelector(`input[name=cm${i}]:checked`).value,
+    window_side: document.querySelector(`input[name=cs${i}]:checked`).value,
+    ticket: `${t.d} ${t.dep.replace(':', '')}`,
+  };
+  btn.disabled = true;
+  await dispatch(inputs, $('cmsg' + i), `変更の監視を依頼しました（${fmtDate(t.d)} ${t.dep}発のきっぷ）。まもなく ntfy に「変更の監視を開始しました」が届きます。`);
+  btn.disabled = false;
+}
+
+$('refresh').addEventListener('click', async () => {
+  const b = $('refresh');
+  b.disabled = true; b.textContent = '更新中…';
+  const since = Math.floor(Date.now() / 1000);
+  const ok = await dispatch({ date: todayStr(), direction: '新宿着', station: '秦野', mode: 'tickets' }, $('tkMsg'), '予約一覧を読み取っています（1〜2分かかります）…');
+  if (ok) {
+    for (let k = 0; k < 40; k++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      const d = await fetchTicketData(since).catch(() => null);
+      if (d) { renderTickets(d); show($('tkMsg'), true, '最新の一覧に更新しました。'); break; }
+      if (k === 39) show($('tkMsg'), false, '時間内に更新できませんでした。ntfy の通知を確認してください。');
+    }
+  }
+  b.disabled = false; b.textContent = '最新に更新';
+});
+
+// ---- 実行中の監視 ----
 async function loadRuns() {
   const box = $('runs');
   if (!$('token').value.trim()) { box.innerHTML = '<p class="hint">トークンを設定すると表示されます。</p>'; return; }
@@ -178,20 +329,22 @@ async function loadRuns() {
       fetch(`${API}/workflows/watch.yml/runs?status=${s}&per_page=20`, { headers: headers() }).then((r) => r.ok ? r.json() : { workflow_runs: [] })));
     const runs = lists.flatMap((l) => l.workflow_runs || []);
     if (!runs.length) { box.innerHTML = '<p class="hint">実行中の監視はありません。</p>'; return; }
-    box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(r.display_title)}<small>${r.status === 'queued' ? '待機中' : '監視中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="stop" data-id="${Number(r.id)}">停止</button></div>`).join('');
+    const name = (s) => s.replace(/\s+/g, ' ').replace(/ (\d{2})(\d{2})-(\d{2})(\d{2}) /, ' $1:$2〜$3:$4 ')
+      .replace(/ purchase$/, ' 自動購入').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change$/, ' 自動変更').replace(/ change_dryrun$/, ' 変更直前まで');
+    box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(name(r.display_title))}<small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" data-id="${Number(r.id)}">停止</button></div>`).join('');
   } catch {
     box.innerHTML = '<p class="hint">読み込めませんでした。</p>';
   }
 }
-
 $('runs').addEventListener('click', async (e) => {
-  const b = e.target.closest('.stop');
+  const b = e.target.closest('[data-id]');
   if (!b) return;
   b.disabled = true; b.textContent = '停止中…';
   await fetch(`${API}/runs/${b.dataset.id}/cancel`, { method: 'POST', headers: headers() }).catch(() => {});
   setTimeout(loadRuns, 3000);
 });
 
+showTab(store.get('tab', 'buy'));
 loadRuns();
 setInterval(loadRuns, 30000);
 }
