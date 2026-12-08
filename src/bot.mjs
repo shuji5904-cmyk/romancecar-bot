@@ -794,7 +794,50 @@ async function maskedHtml(page, finder, label, max = 7000, marker = null) {
 }
 
 async function explore(page) {
-  console.log('調査モードは現在使っていません');
+  await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
+  await settle(page);
+  await ensureLoggedIn(page);
+  await openSearch(page);
+  await fillSearch(page);
+  await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
+  const trains = (await searchAll(page)).filter((x) => trainAvailable(x));
+  console.log(`空きのある列車 ${trains.length}件`);
+  for (let i = 0; i < Math.min(3, trains.length); i++) {
+    if (i > 0) { await page.goBack(); await settle(page); await readTrains(page); }
+    const sel = page.locator(`[data-rcbot="${trains[i].idx}"]`).first();
+    await sel.click().catch(() => sel.evaluate((e) => e.click()));
+    await settle(page);
+    const info = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const cb = document.querySelector('#seatmap_choice_id');
+      if (!cb) return 'シートマップなし';
+      if (!cb.checked) cb.click();
+      for (let k = 0; k < 200 && !document.querySelector('.seat_map_gousha_label'); k++) await sleep(25);
+      const out = [];
+      const scripts = [...document.querySelectorAll('script')].map((x) => x.textContent).filter((t) => /wheel|車いす|車椅子|優先/.test(t));
+      out.push('関連script: ' + scripts.map((t) => { const i = t.search(/wheel|車いす|車椅子|優先/); return t.slice(Math.max(0, i - 300), i + 500).replace(/\s+/g, ' ').replace(/\d{3,}/g, '9'); }).join(' ||| ').slice(0, 2500));
+      const cars = [...new Set([...document.querySelectorAll('label[for^="carriage-"]')].map((l) => parseInt(l.getAttribute('for').split('-')[1], 10)))];
+      out.push('空きのある号車: ' + cars.join(','));
+      for (const n of [5, 8]) {
+        const lab = [...document.querySelectorAll(`label[for^="carriage-${String(n).padStart(2, '0')}-"]`)].find((l) => l.offsetParent !== null);
+        if (!lab) { out.push(`${n}号車: ボタンなし`); continue; }
+        lab.click();
+        for (let k = 0; k < 200 && parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10) !== n; k++) await sleep(25);
+        const wc = [...document.querySelectorAll('input.seat_checkbox')].filter((e) => e.getAttribute('data-wheelchair') === 'true' || e.nextElementSibling?.querySelector('.icon-wc-seat'));
+        out.push(`${n}号車 車いす対応席: ` + wc.map((e) => `${e.nextElementSibling?.textContent.trim()} data-wheelchair=${e.getAttribute('data-wheelchair')} disabled=${e.disabled} class=${e.className} img=${e.nextElementSibling?.querySelector('img')?.className || ''}`).join(' / '));
+        const free = wc.find((e) => !e.disabled);
+        if (free) {
+          free.nextElementSibling.click();
+          await sleep(800);
+          const modal = [...document.querySelectorAll('.modal.show, .modal[style*="block"], [role=dialog]')].map((m) => m.innerText.replace(/\s+/g, ' ').slice(0, 300));
+          out.push(`  選択後: checked=${free.checked} / 表示されたダイアログ: ${modal.join(' | ') || 'なし'}`);
+          if (free.checked) free.nextElementSibling.click();
+        }
+      }
+      return out.join('\n');
+    });
+    console.log(`--- 列車${i + 1} ---\n${info}`);
+  }
 }
 
 async function dumpDomMasked(page, label) {
