@@ -10,6 +10,54 @@ const env = process.env;
 const OUT = env.OUT_DIR || 'out';
 await fsp.mkdir(OUT, { recursive: true });
 
+// ---------- 複数日モード（監視はせず、各日1回だけ照会して空いている日の分を購入・予約する）----------
+if (/^multi_(purchase|reserve)$/.test((env.MODE || '').trim())) {
+  await runMulti();
+  process.exit(0);
+}
+async function runMulti() {
+  const { spawn } = await import('node:child_process');
+  const mode = env.MODE.trim() === 'multi_reserve' ? 'reserve' : 'purchase';
+  const word = mode === 'reserve' ? '予約' : '購入';
+  const dates = [...new Set((env.TARGET_DATE || '').split(/[,\s]+/).filter(Boolean))].sort();
+  const runOne = (extra) => new Promise((resolve) => {
+    const child = spawn(process.execPath, [new URL(import.meta.url).pathname], { env: { ...env, NOTIFY_OFF: '1', GENERATION: '2', ...extra } });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; process.stdout.write(d); });
+    child.stderr.on('data', (d) => process.stderr.write(d));
+    child.on('close', () => {
+      const line = out.split('\n').reverse().find((l) => l.startsWith('@@RESULT '));
+      resolve(line ? JSON.parse(line.slice(9)) : { result: 'error', message: out.trim().split('\n').pop() || '不明なエラー' });
+    });
+  });
+  const hm = (s) => `${s.slice(0, 2)}:${s.slice(2)}`;
+  const tf = (env.TIME_FROM || '0000').replace(/\D/g, '').padStart(4, '0');
+  const tt = (env.TIME_TO || '2359').replace(/\D/g, '').padStart(4, '0');
+  const sec = env.DIRECTION === '新宿発' ? `新宿→${env.STATION}` : `${env.STATION}→新宿`;
+  const lines = [];
+  let ok = 0;
+  let stopReason = '';
+  for (const d of dates) {
+    const md = d.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/');
+    if (stopReason) { lines.push(`${md} － ${stopReason}のため見送り`); continue; }
+    const r = await runOne({ MODE: mode, TARGET_DATE: d, ONESHOT: '1', OUT_DIR: `${OUT}/${d}` });
+    const dep = ((r.train || '').match(/(\d{1,2}:\d{2})/) || [])[1] || '';
+    const train = (r.train || '').replace(/^列車名/, '').replace(/\s*(時刻)?\s*\d{1,2}:\d{2}.*$/, '').trim();
+    if (r.result === 'booked') { ok++; lines.push(`${md} ◯ ${dep}発 ${train} ${r.seat || ''}`); }
+    else if (r.result === 'none' || r.result === 'gone') lines.push(`${md} × 条件に合う空席なし`);
+    else if (r.result === 'expired') lines.push(`${md} × 時間帯を過ぎています`);
+    else if (r.result === 'notonsale') lines.push(`${md} × まだ照会できません（発売前）`);
+    else if (r.result === 'no-points') { lines.push(`${md} × ポイント不足`); stopReason = 'ポイント不足'; }
+    else if (r.result === 'verify-failed') { lines.push(`${md} ⚠ 照合が合わず中止`); stopReason = '照合エラー'; }
+    else if (r.result === 'unknown') { lines.push(`${md} ⚠ 結果不明（予約一覧を確認してください）`); stopReason = '結果不明'; }
+    else lines.push(`${md} ⚠ エラー: ${(r.message || r.result || '').slice(0, 60)}`);
+  }
+  console.log(`複数日の${word}: ${ok}/${dates.length}日`);
+  await notify(`複数日の${word}結果：${ok}/${dates.length}日`, `${sec} ${hm(tf)}〜${hm(tt)}\n${lines.join('\n')}`, { priority: ok ? 'high' : 'default', tags: ok ? 'tada' : 'information_source', click: undefined });
+  // 買えた日があれば、開始画面のきっぷ一覧も更新しておく
+  if (ok) await runOne({ MODE: 'tickets', TARGET_DATE: dates[dates.length - 1], OUT_DIR: `${OUT}/tickets` });
+}
+
 // ---------- 入力 ----------
 const T = {
   date: (env.TARGET_DATE || '').trim(),
@@ -945,6 +993,8 @@ let announcedFast = 0;
 let windowFailNotified = false;
 let tries = 0;
 let exitCode = 0;
+const ONESHOT = env.ONESHOT === '1'; // 複数日モードの各日: 1回だけ照会して結果を返す
+let oneshotResult = { result: 'error', message: '未実行' };
 
 if (T.generation === 1 && T.mode !== 'probe') {
   const modeName = { purchase: '自動購入', reserve: '自動予約（予約のみ・支払いは後で）', dryrun: '購入直前まで（テスト）', change: '自動変更', change_dryrun: '変更直前まで（テスト）' }[T.mode];
@@ -954,6 +1004,7 @@ if (T.generation === 1 && T.mode !== 'probe') {
 try {
   while (true) {
     if (Date.now() > windowEnd.getTime()) {
+      oneshotResult = { result: 'expired' };
       await notify('監視を終了しました', `${LABEL}\n${IS_RESERVE ? `指定時間帯の列車がすべて「予約のみ」の受付時間（発車${RESERVE_LEAD_MIN}分前）を過ぎました。` : '指定時間帯の列車がすべて発車時刻を過ぎました。'}`, { tags: 'stop_sign' });
       break;
     }
@@ -965,12 +1016,13 @@ try {
     const checkStarted = Date.now();
     try {
       const r = await attempt(page);
+      oneshotResult = { result: (r && r.result) || r, train: r?.row?.text, seat: r?.row?.seat };
       errors = 0;
       if (r === 'probe') break;
       if (r.result === 'booked') {
         const shot = await snap(page, 'booked', true);
         await notify(IS_CHANGE ? '変更が完了しました' : IS_RESERVE ? '予約が完了しました（支払いはまだです）' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', file: shot, click: cfg.startUrl });
-        await publishTickets(await readTickets(page)).catch(() => {});
+        if (!ONESHOT) await publishTickets(await readTickets(page)).catch(() => {});
         break;
       }
       if (r.result === 'dryrun') {
@@ -989,6 +1041,8 @@ try {
       if (r.result === 'no-points') break;
       console.log(`[${new Date().toISOString()}] #${tries} 空席なし`);
     } catch (e) {
+      oneshotResult = { result: e instanceof NotOnSale ? 'notonsale' : 'error', message: e.message };
+      if (ONESHOT) { if (!(e instanceof NotOnSale)) await snap(page, 'error', true); break; }
       if (e instanceof NotOnSale) {
         console.log(`[${new Date().toISOString()}] #${tries} ${e.message}（発売前の可能性）`);
       } else {
@@ -1002,6 +1056,7 @@ try {
         if (errors >= 40) { exitCode = 1; await notify('監視を中止しました', 'エラーが40回続いたため止めました。', { priority: 'high' }); break; }
       }
     }
+    if (ONESHOT) break;
     const now = Date.now();
     const fast = now >= fastFrom;
     // 高頻度の時間帯の途中で引き継ぎが起きないよう、残り時間が足りなければ手前で引き継ぐ
@@ -1035,6 +1090,7 @@ try {
     }
   }
 } finally {
+  if (ONESHOT) console.log('@@RESULT ' + JSON.stringify(oneshotResult));
   await browser.close();
 }
 process.exit(exitCode);

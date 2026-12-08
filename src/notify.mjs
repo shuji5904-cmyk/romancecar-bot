@@ -12,6 +12,8 @@ function authHeaders() {
 
 export async function notify(title, message, { priority = 'default', tags, click, file } = {}) {
   // 実行ログは公開リポジトリでは誰でも見られるため、本文（予約内容など）は出さない。テスト時だけ本文も出す
+  // 複数日モードの各日は個別に通知せず、最後にまとめて通知する
+  if (process.env.NOTIFY_OFF === '1') return console.log(`（通知は省略）${title}`);
   console.log(process.env.TEST_FAST ? `[通知] ${title}: ${message}` : `[通知] ${title}`);
   if (!TOPIC) return;
   const q = new URLSearchParams({ title, message, priority });

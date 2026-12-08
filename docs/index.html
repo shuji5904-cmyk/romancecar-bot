@@ -55,6 +55,14 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
 .chg label.row{border-top-color:var(--line)}
 .chg input,.chg select{background:var(--card)}
 .chg .go{font-size:16px;padding:14px;min-height:48px;margin-top:10px}
+.cal-month{font-weight:700;margin:12px 0 6px}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.cal .wd{font-size:12px;color:var(--sub);padding:2px 0}
+.cal .wd.sun,.cal button.sun{color:#c8462a}.cal .wd.sat,.cal button.sat{color:#2f6fb5}
+.cal button{font-family:inherit;font-size:16px;font-variant-numeric:tabular-nums;border:1px solid transparent;background:var(--bg);color:var(--ink);border-radius:10px;min-height:42px;padding:0}
+.cal button:disabled{opacity:.3}
+.cal button[aria-pressed=true]{background:var(--red);color:#fff;font-weight:700}
+.picked{font-size:14px;color:var(--sub);margin-top:10px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -72,8 +80,17 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
   <section id="paneBuy">
     <form id="f">
       <div class="card">
+        <h2>日付の選び方</h2>
+        <div class="seg" style="--n:2">
+          <input type="radio" name="days" id="dy1" value="one" checked><label for="dy1">1日を監視</label>
+          <input type="radio" name="days" id="dy2" value="multi"><label for="dy2">複数の日をまとめて</label>
+        </div>
+        <p class="hint" id="daysHint"></p>
+        <div id="calBox" hidden><div id="cal"></div><div class="picked" id="picked"></div></div>
+      </div>
+      <div class="card">
         <h2>乗車日と時間帯</h2>
-        <label class="row"><span>乗車日</span><input type="date" id="date" required></label>
+        <label class="row" id="dateRow"><span>乗車日</span><input type="date" id="date" required></label>
         <label class="row"><span>この時刻以降に出発</span><input type="time" id="from" value="07:00" required></label>
         <label class="row"><span>この時刻までに出発</span><input type="time" id="to" value="09:00" required></label>
       </div>
@@ -185,6 +202,50 @@ updLabel();
 $('token').addEventListener('change', () => { store.set('token', $('token').value.trim()); loadRuns(); });
 $('topic').addEventListener('change', () => { store.set('topic', $('topic').value.trim()); });
 
+// ---- 複数日 ----
+const picked = new Set();
+const isMulti = () => document.querySelector('input[name=days]:checked').value === 'multi';
+function renderCal() {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const max = new Date(t); max.setDate(max.getDate() + 62);
+  let html = '';
+  for (let k = 0; k < 2; k++) {
+    const first = new Date(t.getFullYear(), t.getMonth() + k, 1);
+    html += `<div class="cal-month">${first.getFullYear()}年${first.getMonth() + 1}月</div><div class="cal">` + [...WD].map((w, i) => `<div class="wd ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</div>`).join('');
+    html += '<div></div>'.repeat(first.getDay());
+    for (let d = 1; d <= new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(); d++) {
+      const dt = new Date(first.getFullYear(), first.getMonth(), d);
+      const key = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(d)}`;
+      const off = dt < t || dt > max;
+      html += `<button type="button" data-d="${key}" class="${dt.getDay() === 0 ? 'sun' : dt.getDay() === 6 ? 'sat' : ''}" aria-pressed="${picked.has(key)}" ${off ? 'disabled' : ''}>${d}</button>`;
+    }
+    html += '</div>';
+  }
+  $('cal').innerHTML = html;
+  const list = [...picked].sort();
+  $('picked').textContent = list.length ? `選んだ日（${list.length}日）: ${list.map(fmtDate).join('、')}` : '日付をタップして選んでください（もう一度タップで解除）。';
+}
+$('cal').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-d]');
+  if (!b) return;
+  const k = b.dataset.d;
+  picked.has(k) ? picked.delete(k) : picked.add(k);
+  renderCal();
+});
+function updDays() {
+  const m = isMulti();
+  $('calBox').hidden = !m;
+  $('dateRow').hidden = m;
+  $('date').required = !m;
+  $('daysHint').textContent = m
+    ? '監視はしません。選んだ日をそれぞれ1回だけ照会し、その時点で空いている日の分だけ購入・予約して、結果をまとめて通知します（窓側のA・D列で探します）。'
+    : '空きが出るまで監視を続けます。';
+  $('go').textContent = m ? '空いている日の分を取る' : '監視を開始';
+  if (m) renderCal();
+}
+document.querySelectorAll('input[name=days]').forEach((r) => r.addEventListener('change', updDays));
+updDays();
+
 const headers = () => ({ Authorization: `Bearer ${$('token').value.trim()}`, Accept: 'application/vnd.github+json' });
 function show(el, ok, text) { el.className = 'msg ' + (ok ? 'ok' : 'ng'); el.textContent = text; }
 
@@ -204,18 +265,23 @@ $('f').addEventListener('submit', async (e) => {
   e.preventDefault();
   const from = $('from').value, to = $('to').value;
   if (from > to) { show($('msg'), false, '時間帯の始まりが終わりより後になっています。'); return; }
+  const multi = isMulti();
+  if (multi && !picked.size) { show($('msg'), false, '日付を1日以上選んでください。'); return; }
+  const kind = document.querySelector('input[name=mode]:checked').value;
   const inputs = {
-    date: $('date').value,
+    date: multi ? [...picked].sort().join(',') : $('date').value,
     direction: document.querySelector('input[name=dir]:checked').value,
     station: $('station').value,
     time_from: from.replace(':', ''), time_to: to.replace(':', ''),
-    mode: document.querySelector('input[name=mode]:checked').value,
+    mode: multi ? `multi_${kind}` : kind,
     window_side: document.querySelector('input[name=side]:checked').value,
   };
   store.set('station', inputs.station); store.set('from', from); store.set('to', to); store.set('dir', inputs.direction); store.set('side', inputs.window_side);
   const sec = inputs.direction === '新宿着' ? `${inputs.station}→新宿` : `新宿→${inputs.station}`;
   $('go').disabled = true;
-  await dispatch(inputs, $('msg'), `監視を依頼しました：${fmtDate(inputs.date)} ${sec} ${from}〜${to}。まもなく ntfy に「監視を開始しました」が届きます。`);
+  await dispatch(inputs, $('msg'), multi
+    ? `${picked.size}日分を照会します：${[...picked].sort().map(fmtDate).join('、')} ${sec} ${from}〜${to}。終わったら ntfy に結果がまとめて届きます（1日あたり10〜20秒）。`
+    : `監視を依頼しました：${fmtDate(inputs.date)} ${sec} ${from}〜${to}。まもなく ntfy に「監視を開始しました」が届きます。`);
   $('go').disabled = false;
 });
 
@@ -335,7 +401,7 @@ async function loadRuns() {
     const runs = lists.flatMap((l) => l.workflow_runs || []);
     if (!runs.length) { box.innerHTML = '<p class="hint">実行中の監視はありません。</p>'; return; }
     const name = (s) => s.replace(/\s+/g, ' ').replace(/ (\d{2})(\d{2})-(\d{2})(\d{2}) /, ' $1:$2〜$3:$4 ')
-      .replace(/ purchase$/, ' 自動購入').replace(/ reserve$/, ' 自動予約').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change$/, ' 自動変更').replace(/ change_dryrun$/, ' 変更直前まで');
+      .replace(/ purchase$/, ' 自動購入').replace(/ reserve$/, ' 自動予約').replace(/ multi_purchase$/, ' 複数日の購入').replace(/ multi_reserve$/, ' 複数日の予約').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change$/, ' 自動変更').replace(/ change_dryrun$/, ' 変更直前まで');
     box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(name(r.display_title))}<small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" data-id="${Number(r.id)}">停止</button></div>`).join('');
   } catch {
     box.innerHTML = '<p class="hint">読み込めませんでした。</p>';

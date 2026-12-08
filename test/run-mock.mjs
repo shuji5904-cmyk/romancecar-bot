@@ -81,6 +81,11 @@ r = await run('reserve', { TIME_FROM: '0828', TIME_TO: '0832', MAX_MINUTES: '0',
 check('予約のみの受付が終わった列車は何もしない', !state.bought && /受付が終わっています/.test(r.stdout), r);
 
 state.bought = null;
+r = await run('multi_purchase', { TARGET_DATE: '2099-12-08,2099-12-09,2020-01-01', OUT_DIR: 'test/out-multi' });
+check('複数日モード（監視せず各日1回。空いている2日分を購入し、過去の日は見送り、まとめて1回通知）',
+  r.status === 0 && /複数日の購入結果：2\/3日/.test(r.stdout) && /12\/8 ◯ 08:09発 モーニングウェイ10号 \(EXE10\) 8号車 4A席/.test(r.stdout) && /1\/1 × 時間帯を過ぎています/.test(r.stdout) && (r.stdout.match(/\[通知\]/g) || []).length === 1 && /きっぷ一覧を更新しました/.test(r.stdout), r);
+
+state.bought = null;
 state.balance = 500;
 r = await run('purchase', { OUT_DIR: 'test/out-nopoints' });
 check('ポイント不足なら買わずに終了', r.status === 0 && /ポイント不足のため購入しません/.test(r.stdout) && !state.bought, r);
