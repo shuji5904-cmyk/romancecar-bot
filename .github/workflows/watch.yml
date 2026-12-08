@@ -69,10 +69,13 @@ jobs:
           cache: npm
           cache-dependency-path: package.json
       - run: npm install --no-audit --no-fund
-      # 実行環境に Chrome が入っていればそれを使い、無いときだけブラウザを入れる（約20秒の短縮）
+      # ブラウザ（軽量版の Chromium）はキャッシュしておき、2回目以降はダウンロードしない
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: pw-shell-${{ runner.os }}-${{ hashFiles('package.json') }}
       - name: ブラウザの準備
-        run: |
-          if [ -x /usr/bin/google-chrome ]; then echo "CHROME_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"; google-chrome --version; else npx playwright install --with-deps chromium; fi
+        run: npx playwright install --only-shell chromium
       - name: 監視・購入
         run: node src/bot.mjs
         env:
