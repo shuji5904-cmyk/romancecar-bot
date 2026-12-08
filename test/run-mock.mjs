@@ -72,6 +72,15 @@ b = new URLSearchParams(state.bought || '');
 check('20分前からは A/D列が無ければ B/C列（号車の優先順で 9号車）を購入', r.status === 0 && /^9\d\dB$/.test(b.get('seat') || ''), r);
 
 state.bought = null;
+r = await run('reserve', { OUT_DIR: 'test/out-reserve' });
+b = new URLSearchParams(state.bought || '');
+check('予約のみ（座席を選んで「予約のみ」で確定）', r.status === 0 && b.get('mode') === 'res' && b.get('seat') === '804A' && /予約が完了しました/.test(r.stdout), r);
+
+state.bought = null;
+r = await run('reserve', { TIME_FROM: '0828', TIME_TO: '0832', MAX_MINUTES: '0', OUT_DIR: 'test/out-reserve2' });
+check('予約のみの受付が終わった列車は何もしない', !state.bought && /受付が終わっています/.test(r.stdout), r);
+
+state.bought = null;
 state.balance = 500;
 r = await run('purchase', { OUT_DIR: 'test/out-nopoints' });
 check('ポイント不足なら買わずに終了', r.status === 0 && /ポイント不足のため購入しません/.test(r.stdout) && !state.bought, r);

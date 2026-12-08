@@ -27,9 +27,9 @@ on:
         type: string
         default: '2359'
       mode:
-        description: 'purchase=自動購入 / dryrun=購入直前で止める / probe=1回だけ照会'
+        description: 'purchase=自動購入 / reserve=自動予約（予約のみ） / dryrun=購入直前で止める / probe=1回だけ照会'
         type: choice
-        options: [purchase, dryrun, probe, tickets, change, change_dryrun, explore]
+        options: [purchase, reserve, dryrun, probe, tickets, change, change_dryrun, explore]
         default: dryrun
       interval:
         description: '通常時のチェック間隔（秒・60以上）。出発1時間前からは5〜10秒ごと'

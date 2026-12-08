@@ -49,10 +49,13 @@ const m = parseDate(T.date) && [null, ...parseDate(T.date)];
 if (!m) fail(`乗車日を読み取れませんでした（例: 12/20）。受け取った値: "${T.date}"`);
 T.date = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
 if (!T.station || T.station === '新宿') fail('新宿以外の駅を指定してください');
-if (!['purchase', 'dryrun', 'probe', 'explore', 'tickets', 'change', 'change_dryrun'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
+if (!['purchase', 'reserve', 'dryrun', 'probe', 'explore', 'tickets', 'change', 'change_dryrun'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
 const [Y, M, D] = [+m[1], +m[2], +m[3]];
 const IS_CHANGE = T.mode === 'change' || T.mode === 'change_dryrun';
-const IS_REAL = T.mode === 'purchase' || T.mode === 'change'; // 実際に購入・変更する
+const IS_REAL = T.mode === 'purchase' || T.mode === 'change' || T.mode === 'reserve'; // 実際に購入・予約・変更する
+const IS_RESERVE = T.mode === 'reserve'; // 「予約のみ」（支払いは後で）
+// 予約のみは発車の一定時間前まで（サイトの表示では45分前）。監視の速さ・窓側ルールの切替もこの締切を基準にする
+const RESERVE_LEAD_MIN = IS_RESERVE ? parseInt(env.RESERVE_LEAD_MIN || '45', 10) : 0;
 const tk = T.ticket.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):?(\d{2})$/);
 if (IS_CHANGE && !tk) fail(`変更するきっぷの指定が不正です: "${T.ticket}"（例: 2026-12-14 0838）`);
 const TICKET = tk ? { date: `${tk[1]}-${tk[2]}-${tk[3]}`, dep: `${tk[4]}:${tk[5]}` } : null;
@@ -62,10 +65,12 @@ const toMin = (hhmm) => +hhmm.slice(0, 2) * 60 + +hhmm.slice(2);
 const WIN_FROM = toMin(T.timeFrom);
 const WIN_TO = toMin(T.timeTo);
 const pad = (n) => String(n).padStart(2, '0');
-const windowStart = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}:00+09:00`);
+const windowStart = new Date(new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}:00+09:00`).getTime() - RESERVE_LEAD_MIN * 60000);
 const fastFrom = windowStart.getTime() - T.fastLeadMin * 60 * 1000; // ここから高頻度チェック
 const turboFrom = windowStart.getTime() - T.turboLeadMin * 60 * 1000; // ここからさらに高頻度
-const windowEnd = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)}:00+09:00`);
+const windowEnd = new Date(new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)}:00+09:00`).getTime() - RESERVE_LEAD_MIN * 60000);
+const depTime = (depMin) => new Date(`${Y}-${pad(M)}-${pad(D)}T${pad(Math.floor(depMin / 60))}:${pad(depMin % 60)}:00+09:00`).getTime();
+let reserveClosedBefore = 0; // 「予約のみ」が選べなかった列車の、発車までの残り分（これより発車が近い列車は開かない）
 const LABEL = `${IS_CHANGE ? `変更(${TICKET.date.slice(5).replace('-', '/')} ${TICKET.dep}発のきっぷ) → ` : ''}${M}/${D} ${FROM}→${TO} ${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}〜${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)} 大人${T.adults}${T.children ? ` 小児${T.children}` : ''}`;
 
 function fail(msg) {
@@ -516,6 +521,15 @@ async function prepareDetail(page, train, current) {
   const r = await pickSeat(page, { allowAisle: !windowOnlyNow(), current });
   if (r.error) throw new Error(r.error);
   if (r.none) return null;
+  if (IS_RESERVE) {
+    // 予約のみ: 選べなければ（締切を過ぎていれば）何もしない
+    const res = page.getByLabel(cfg.text.reserveToggle).first();
+    if (!(await res.count())) throw new Error('「予約のみ」の選択欄が見つかりません');
+    if (await res.isDisabled().catch(() => true)) return { reserveClosed: true };
+    if (!(await res.isChecked().catch(() => false))) await res.check({ force: true }).catch(() => {});
+    if (!(await res.isChecked().catch(() => false))) throw new Error('「予約のみ」を選べませんでした');
+    return r.seat;
+  }
   const buyTog = page.getByLabel(cfg.text.purchaseToggle).first();
   if ((await buyTog.count()) && !(await buyTog.isChecked().catch(() => true)) && !(await buyTog.isDisabled().catch(() => true))) await buyTog.check({ force: true }).catch(() => {});
   return r.seat;
@@ -542,7 +556,7 @@ async function book(page, train, current = null) {
     await notify(`${IS_CHANGE ? '変更' : '購入'}を中止しました`, `詳細画面の${problems.join('・')}が指定と一致しません。\n${LABEL}`, { priority: 'high', tags: 'warning', file: shot });
     return 'verify-failed';
   }
-  if (!IS_CHANGE && fee != null && balance != null && fee > balance) {
+  if (!IS_CHANGE && !IS_RESERVE && fee != null && balance != null && fee > balance) {
     const shot = await snap(page, 'points', true);
     await notify('ポイント不足のため購入しません', `${LABEL}\n${train.text.slice(0, 60)}\n特急料金 ${fee} point / 残高 ${balance} point\nポイントをチャージしてから監視を開始し直してください。`, { priority: 'high', tags: 'warning', file: shot });
     return 'no-points';
@@ -550,6 +564,12 @@ async function book(page, train, current = null) {
 
   const seat = await prepareDetail(page, train, current);
   await dumpDom(page, '座席を選んだ後');
+  if (seat && seat.reserveClosed) {
+    const left = Math.floor((depTime(train.dep) - Date.now()) / 60000);
+    reserveClosedBefore = Math.max(reserveClosedBefore, left + 1);
+    console.log(`「予約のみ」の受付が終わっています（発車${left}分前）。この列車は見送ります`);
+    return 'gone';
+  }
   if (!seat) {
     if (windowOnlyNow() && !IS_CHANGE) await windowFail(page, train);
     else console.log('条件に合う座席がありませんでした');
@@ -654,7 +674,11 @@ async function attempt(page) {
 
 // 時間帯内で一般席が空いている列車を早い順に、条件に合う座席が取れるまで試す（最大3本）
 async function tryCandidates(page, trains, current) {
-  const hits = trains.filter((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO && trainAvailable(t)).sort((a, b) => a.dep - b.dep);
+  const hits = trains
+    .filter((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO && trainAvailable(t))
+    // 予約のみ: 受付が終わった列車（発車が近すぎる列車）は開かない
+    .filter((t) => !IS_RESERVE || depTime(t.dep) - Date.now() > Math.max(reserveClosedBefore, 0) * 60000)
+    .sort((a, b) => a.dep - b.dep);
   for (let i = 0; i < Math.min(3, hits.length); i++) {
     let row = hits[i];
     if (i > 0) {
@@ -922,14 +946,14 @@ let tries = 0;
 let exitCode = 0;
 
 if (T.generation === 1 && T.mode !== 'probe') {
-  const modeName = { purchase: '自動購入', dryrun: '購入直前まで（テスト）', change: '自動変更', change_dryrun: '変更直前まで（テスト）' }[T.mode];
+  const modeName = { purchase: '自動購入', reserve: '自動予約（予約のみ・支払いは後で）', dryrun: '購入直前まで（テスト）', change: '自動変更', change_dryrun: '変更直前まで（テスト）' }[T.mode];
   await notify(IS_CHANGE ? '変更の監視を開始しました' : '監視を開始しました', `${LABEL}\nモード: ${modeName} / 窓側は${T.windowSide}列優先 / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒、${T.turboLeadMin}分前から${T.turboMin}〜${T.turboMax}秒ごと`, { tags: 'eyes' });
 }
 
 try {
   while (true) {
     if (Date.now() > windowEnd.getTime()) {
-      await notify('監視を終了しました', `${LABEL}\n指定時間帯の列車がすべて発車時刻を過ぎました。`, { tags: 'stop_sign' });
+      await notify('監視を終了しました', `${LABEL}\n${IS_RESERVE ? `指定時間帯の列車がすべて「予約のみ」の受付時間（発車${RESERVE_LEAD_MIN}分前）を過ぎました。` : '指定時間帯の列車がすべて発車時刻を過ぎました。'}`, { tags: 'stop_sign' });
       break;
     }
     if ((await readCommands(startedSec)).some((c) => /^(stop|停止|ストップ)$/i.test(c.message))) {
@@ -944,7 +968,7 @@ try {
       if (r === 'probe') break;
       if (r.result === 'booked') {
         const shot = await snap(page, 'booked', true);
-        await notify(IS_CHANGE ? '変更が完了しました' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', file: shot, click: cfg.startUrl });
+        await notify(IS_CHANGE ? '変更が完了しました' : IS_RESERVE ? '予約が完了しました（支払いはまだです）' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', file: shot, click: cfg.startUrl });
         await publishTickets(await readTickets(page)).catch(() => {});
         break;
       }

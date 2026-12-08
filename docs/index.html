@@ -95,11 +95,13 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
       </div>
       <div class="card">
         <h2>モード</h2>
-        <div class="seg" style="--n:3">
+        <div class="seg" style="--n:2">
           <input type="radio" name="mode" id="m1" value="purchase" checked><label for="m1">自動購入</label>
+          <input type="radio" name="mode" id="m4" value="reserve"><label for="m4">自動予約（予約のみ）</label>
           <input type="radio" name="mode" id="m2" value="dryrun"><label for="m2">購入直前まで</label>
           <input type="radio" name="mode" id="m3" value="probe"><label for="m3">1回照会</label>
         </div>
+        <p class="hint">「予約のみ」は支払いを後で行う予約です。発車45分前を過ぎた列車は予約できないため、何もしません（監視の速さの切り替えも、この締切を基準にします）。</p>
       </div>
       <button class="go" id="go" type="submit">監視を開始</button>
       <div class="msg" id="msg"></div>
@@ -335,7 +337,7 @@ async function loadRuns() {
     const runs = lists.flatMap((l) => l.workflow_runs || []);
     if (!runs.length) { box.innerHTML = '<p class="hint">実行中の監視はありません。</p>'; return; }
     const name = (s) => s.replace(/\s+/g, ' ').replace(/ (\d{2})(\d{2})-(\d{2})(\d{2}) /, ' $1:$2〜$3:$4 ')
-      .replace(/ purchase$/, ' 自動購入').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change$/, ' 自動変更').replace(/ change_dryrun$/, ' 変更直前まで');
+      .replace(/ purchase$/, ' 自動購入').replace(/ reserve$/, ' 自動予約').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change$/, ' 自動変更').replace(/ change_dryrun$/, ' 変更直前まで');
     box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(name(r.display_title))}<small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" data-id="${Number(r.id)}">停止</button></div>`).join('');
   } catch {
     box.innerHTML = '<p class="hint">読み込めませんでした。</p>';
