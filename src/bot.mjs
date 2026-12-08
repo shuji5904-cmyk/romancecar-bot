@@ -674,14 +674,19 @@ function yearFor(mo, d) {
   return y;
 }
 async function readTickets(page) {
+  const t0 = Date.now();
+  const lap = (what) => console.log(`  ${what}: ${Date.now() - t0}ms`);
   await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+  lap('予約一覧を開く');
   await settle(page);
+  lap('表示待ち');
   // ログインしていなければ（ログイン画面やトップに飛ばされたら）ログインしてから開き直す
   if (!page.url().includes('reservationList') || (await visible(page.locator('input[type=password]').first()))) {
     await ensureLoggedIn(page);
     await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
     await settle(page);
     if (!page.url().includes('reservationList')) throw new Error('予約一覧を開けませんでした');
+    lap('ログインして開き直す');
   }
   const raw = [];
   for (let p = 0; p < 10; p++) {
@@ -691,6 +696,7 @@ async function readTickets(page) {
       const a = (re) => [...it.querySelectorAll('a')].find((x) => re.test(x.innerText || ''))?.getAttribute('href') || '';
       return { kv, chg: a(/変更/), ref: a(/払戻/) };
     }))));
+    lap(`${p + 1}ページ目を読む`);
     const next = page.locator('a:not(.disabled)').filter({ hasText: /次頁/ }).first();
     if (!(await next.count())) break;
     await clickAndSettle(page, next);
@@ -818,10 +824,12 @@ async function relaunch() {
 
 // ---------- メイン ----------
 // GitHub の実行環境に最初から入っている Chrome を使う（ブラウザのダウンロード時間を省くため）
+const tLaunch = Date.now();
 const browser = await chromium.launch({ headless: true, executablePath: env.CHROME_PATH && fs.existsSync(env.CHROME_PATH) ? env.CHROME_PATH : undefined });
 const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 1280, height: 900 } });
 context.setDefaultTimeout(15000);
 const page = await context.newPage();
+console.log(`  ブラウザ起動: ${Date.now() - tLaunch}ms`);
 page.on('dialog', (d) => d.accept().catch(() => {}));
 if (T.mode === 'tickets') {
   let code = 0;
