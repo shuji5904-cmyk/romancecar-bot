@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       date:
-        description: '乗車日 (YYYY-MM-DD)'
+        description: '乗車日（例 12/20）'
         required: true
         type: string
       direction:
@@ -18,11 +18,11 @@ on:
         options: [成城学園前, 新百合ケ丘, 町田, 相模大野, 海老名, 本厚木, 伊勢原, 秦野, 松田, 小田原, 箱根湯本, 大和, 藤沢, 片瀬江ノ島, 北千住, 大手町, 霞ケ関, 表参道, 駿河小山, 御殿場]
         default: 箱根湯本
       time_from:
-        description: '出発時刻の下限 (HHMM)'
+        description: 'この時刻以降に出発（例 0745）'
         type: string
         default: '0000'
       time_to:
-        description: '出発時刻の上限 (HHMM)'
+        description: 'この時刻までに出発（例 0900）'
         type: string
         default: '2359'
       mode:

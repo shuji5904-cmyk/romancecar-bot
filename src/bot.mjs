@@ -29,8 +29,22 @@ const T = {
   maxMinutes: parseInt(env.MAX_MINUTES || '340', 10),
   generation: parseInt(env.GENERATION || '1', 10),
 };
-const m = T.date.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-if (!m) fail(`乗車日は YYYY-MM-DD で指定してください（受け取った値: "${T.date}"）`);
+// 乗車日は「12/20」「1220」「2026-12-20」「2026/12/20」などを受け付ける。年を省略したら直近の未来の日付にする
+function parseDate(s) {
+  const z = s.replace(/[０-９／－]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\s/g, '');
+  let r = z.match(/^(\d{4})[-/.年]?(\d{1,2})[-/.月]?(\d{1,2})日?$/);
+  if (r && z.length >= 8) return [r[1], r[2], r[3]];
+  r = z.match(/^(\d{1,2})[-/.月](\d{1,2})日?$/) || z.match(/^(\d{2})(\d{2})$/);
+  if (!r) return null;
+  const jst = new Date(Date.now() + 9 * 3600e3);
+  let y = jst.getUTCFullYear();
+  const today = Date.UTC(y, jst.getUTCMonth(), jst.getUTCDate());
+  if (Date.UTC(y, +r[1] - 1, +r[2]) < today) y++;
+  return [String(y), r[1], r[2]];
+}
+const m = parseDate(T.date) && [null, ...parseDate(T.date)];
+if (!m) fail(`乗車日を読み取れませんでした（例: 12/20）。受け取った値: "${T.date}"`);
+T.date = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
 if (!T.station || T.station === '新宿') fail('新宿以外の駅を指定してください');
 if (!['purchase', 'dryrun', 'probe'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
 const [Y, M, D] = [+m[1], +m[2], +m[3]];
