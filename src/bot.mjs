@@ -177,7 +177,12 @@ async function ensureLoggedIn(page) {
   const btn = cfg.css.loginSubmit && (await visible(page.locator(cfg.css.loginSubmit).first()))
     ? page.locator(cfg.css.loginSubmit).first()
     : (await form.count()) ? form.locator('button[type=submit], input[type=submit], button:not([type])').first() : page.locator('button[type=submit], input[type=submit]').first();
-  await clickAndSettle(page, btn);
+  const tl = Date.now();
+  await btn.click();
+  await page.waitForLoadState('domcontentloaded').catch(() => {});
+  console.log(`  ログインボタン→画面表示: ${Date.now() - tl}ms`);
+  await settle(page);
+  console.log(`  ログイン後の表示待ち: ${Date.now() - tl}ms`);
   if (await visible(page.locator(pwSel).first())) {
     const shot = await snap(page, 'login-failed', true);
     await notify('ログインできませんでした', '会員番号かパスワードを確認してください。アカウントロックを避けるため監視を止めました。', { priority: 'high', tags: 'warning', file: shot });
@@ -828,10 +833,10 @@ const tLaunch = Date.now();
 const browser = await chromium.launch({ headless: true, executablePath: env.CHROME_PATH && fs.existsSync(env.CHROME_PATH) ? env.CHROME_PATH : undefined });
 const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 1280, height: 900 } });
 context.setDefaultTimeout(15000);
-// 表示に不要な通信を省いて速くする（フォント・動画は常に、きっぷ一覧の読み取りでは画像も）
+// 表示に不要な通信（フォント・動画）を省いて速くする
 await context.route('**/*', (route) => {
   const t = route.request().resourceType();
-  if (t === 'font' || t === 'media' || (T.mode === 'tickets' && t === 'image')) return route.abort();
+  if (t === 'font' || t === 'media') return route.abort();
   return route.continue();
 });
 const page = await context.newPage();
