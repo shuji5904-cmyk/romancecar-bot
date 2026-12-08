@@ -159,7 +159,9 @@ async function ensureLoggedIn(page) {
     if (await visible(page.getByText(cfg.text.logout).first())) return;
     const link = await findClickable(page, /ログイン/);
     if (!link) return;
+    const tl0 = Date.now();
     await clickAndSettle(page, link);
+    console.log(`  ログイン画面へ: ${Date.now() - tl0}ms → ${page.url().replace(/\d/g, '9')}`);
     if (!(await visible(page.locator(pwSel).first()))) return;
   }
   await dumpDom(page, 'ログイン画面');
@@ -682,7 +684,7 @@ async function readTickets(page) {
   const t0 = Date.now();
   const lap = (what) => console.log(`  ${what}: ${Date.now() - t0}ms`);
   await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
-  lap('予約一覧を開く');
+  lap(`予約一覧を開く → ${page.url().replace(/\d/g, '9')}`);
   await settle(page);
   lap('表示待ち');
   // ログインしていなければ（ログイン画面やトップに飛ばされたら）ログインしてから開き直す
