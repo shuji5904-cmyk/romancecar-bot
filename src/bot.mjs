@@ -1,13 +1,14 @@
 // ロマンスカー@club 空席監視＆自動購入ボット（特急ポイント払い）
 // 使い方は README.md を参照。環境変数で動作を指定する。
 import { chromium } from 'playwright';
-import fs from 'node:fs/promises';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import cfg from './site.config.mjs';
 import { notify, readCommands, publishData } from './notify.mjs';
 
 const env = process.env;
 const OUT = env.OUT_DIR || 'out';
-await fs.mkdir(OUT, { recursive: true });
+await fsp.mkdir(OUT, { recursive: true });
 
 // ---------- 入力 ----------
 const T = {
@@ -78,7 +79,7 @@ let snapNo = 0;
 async function snap(page, name, keep = T.mode === 'probe') {
   const base = keep ? `${OUT}/${pad(++snapNo)}-${name}` : `${OUT}/last-${name}`;
   await page.screenshot({ path: `${base}.png`, fullPage: true }).catch(() => {});
-  await fs.writeFile(`${base}.html`, await page.content().catch(() => '')).catch(() => {});
+  await fsp.writeFile(`${base}.html`, await page.content().catch(() => '')).catch(() => {});
   return `${base}.png`;
 }
 
@@ -675,10 +676,12 @@ function yearFor(mo, d) {
 async function readTickets(page) {
   await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
   await settle(page);
-  if (await visible(page.locator('input[type=password]').first())) {
+  // ログインしていなければ（ログイン画面やトップに飛ばされたら）ログインしてから開き直す
+  if (!page.url().includes('reservationList') || (await visible(page.locator('input[type=password]').first()))) {
     await ensureLoggedIn(page);
     await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
     await settle(page);
+    if (!page.url().includes('reservationList')) throw new Error('予約一覧を開けませんでした');
   }
   const raw = [];
   for (let p = 0; p < 10; p++) {
@@ -814,7 +817,8 @@ async function relaunch() {
 }
 
 // ---------- メイン ----------
-const browser = await chromium.launch({ headless: true, executablePath: env.CHROME_PATH || undefined });
+// GitHub の実行環境に最初から入っている Chrome を使う（ブラウザのダウンロード時間を省くため）
+const browser = await chromium.launch({ headless: true, executablePath: env.CHROME_PATH && fs.existsSync(env.CHROME_PATH) ? env.CHROME_PATH : undefined });
 const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 1280, height: 900 } });
 context.setDefaultTimeout(15000);
 const page = await context.newPage();
@@ -822,10 +826,7 @@ page.on('dialog', (d) => d.accept().catch(() => {}));
 if (T.mode === 'tickets') {
   let code = 0;
   try {
-    await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
-    await settle(page);
-    await ensureLoggedIn(page);
-    const lines = await publishTickets(await readTickets(page));
+    const lines = await publishTickets(await readTickets(page)); // 予約一覧を直接開く（必要ならその場でログイン）
     await notify('購入済みのきっぷ', lines.length ? lines.join('\n') : '今日以降のきっぷはありません。', { tags: 'ticket' });
   } catch (e) {
     code = 1;

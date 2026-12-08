@@ -66,8 +66,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: package.json
       - run: npm install --no-audit --no-fund
-      - run: npx playwright install --with-deps chromium
+      # 実行環境に Chrome が入っていればそれを使い、無いときだけブラウザを入れる（約20秒の短縮）
+      - name: ブラウザの準備
+        run: |
+          if [ -x /usr/bin/google-chrome ]; then echo "CHROME_PATH=/usr/bin/google-chrome" >> "$GITHUB_ENV"; google-chrome --version; else npx playwright install --with-deps chromium; fi
       - name: 監視・購入
         run: node src/bot.mjs
         env:

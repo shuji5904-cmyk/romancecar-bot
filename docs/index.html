@@ -313,13 +313,13 @@ $('refresh').addEventListener('click', async () => {
   const b = $('refresh');
   b.disabled = true; b.textContent = '更新中…';
   const since = Math.floor(Date.now() / 1000);
-  const ok = await dispatch({ date: todayStr(), direction: '新宿着', station: '秦野', mode: 'tickets' }, $('tkMsg'), '予約一覧を読み取っています（1〜2分かかります）…');
+  const ok = await dispatch({ date: todayStr(), direction: '新宿着', station: '秦野', mode: 'tickets' }, $('tkMsg'), '予約一覧を読み取っています（30秒ほどかかります）…');
   if (ok) {
-    for (let k = 0; k < 40; k++) {
-      await new Promise((r) => setTimeout(r, 5000));
+    for (let k = 0; k < 90; k++) {
+      await new Promise((r) => setTimeout(r, 2000));
       const d = await fetchTicketData(since).catch(() => null);
       if (d) { renderTickets(d); show($('tkMsg'), true, '最新の一覧に更新しました。'); break; }
-      if (k === 39) show($('tkMsg'), false, '時間内に更新できませんでした。ntfy の通知を確認してください。');
+      if (k === 89) show($('tkMsg'), false, '時間内に更新できませんでした。ntfy の通知を確認してください。');
     }
   }
   b.disabled = false; b.textContent = '最新に更新';
