@@ -803,10 +803,11 @@ async function explore(page) {
   const trains = (await searchAll(page)).filter((x) => trainAvailable(x));
   console.log(`空きのある列車 ${trains.length}件`);
   for (let i = 0; i < Math.min(3, trains.length); i++) {
-    if (i > 0) { await page.goBack(); await settle(page); await readTrains(page); }
+    if (i > 0) { await page.goBack(); await settle(page); await page.waitForTimeout(1000); await readTrains(page); }
     const sel = page.locator(`[data-rcbot="${trains[i].idx}"]`).first();
-    await sel.click().catch(() => sel.evaluate((e) => e.click()));
+    await Promise.all([page.waitForURL(/seatReservation/, { timeout: 20000 }).catch(() => {}), sel.click().catch(() => sel.evaluate((e) => e.click()))]);
     await settle(page);
+    await page.waitForSelector('#seatmap_choice_id', { timeout: 15000 }).catch(() => {});
     const info = await page.evaluate(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const cb = document.querySelector('#seatmap_choice_id');
