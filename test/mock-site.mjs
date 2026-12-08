@@ -8,28 +8,33 @@ const COLS = ['D', 'C', 'B', 'A'];
 // [列車名, 発, 着, 席種の空き, 号車数, 埋まっている席を決める関数(car,row,col)=>true なら埋まり]
 const timetable = [
   ['モーニングウェイ6号 (EXE10)', '07:06', '08:05', { 一般席: 'x' }, 10, () => true],
-  // 5号車は A/D 列が満席、8号車は 4A と 2D だけ空き → A優先なら 8号車4A、D優先なら 8号車2D
+  // 5号車は A/D 列が満席、8号車は 4A と 9D だけ空き → A優先なら 8号車4A、D優先なら 8号車9D
   ['モーニングウェイ10号 (EXE10)', '08:09', '09:05', { 一般席: 'open-later' }, 10,
-    (car, row, col) => (car === 5 ? col === 'A' || col === 'D' : car === 8 ? !((row === 4 && col === 'A') || (row === 2 && col === 'D')) : true)],
+    (car, row, col) => (car === 5 ? col === 'A' || col === 'D' : car === 8 ? !((row === 4 && col === 'A') || (row === 9 && col === 'D')) : true)],
   ['さがみ90号 (GSE)', '08:44', '09:45', { 一般席: 'x', '前展望席 (0席)': 'x', '後展望席 (11席)': 'o' }, 7, () => true],
   // 窓側（A/D）は全部埋まり、9号車の B/C だけ空き
   ['さがみ92号 (EXE10)', '09:51', '10:48', { 一般席: 'o' }, 10, (car, row, col) => !(car === 9 && (col === 'B' || col === 'C'))],
   // 5号車の 3A と 8号車の 6A だけ空き → 新宿着（5号車が先）なら 5号車3A、新宿発（8号車が先）なら 8号車6A
-  ['はこね20号 (EXE10)', '08:20', '09:20', { 一般席: 'o' }, 10, (car, row, col) => !((car === 5 && row === 3 && col === 'A') || (car === 8 && row === 6 && col === 'A'))],
+  // 5号車は普通の 3A と優先シートの 2A が空き → 普通の席が先なので 5号車3A
+  ['はこね20号 (EXE10)', '08:20', '09:20', { 一般席: 'o' }, 10, (car, row, col) => !((car === 5 && row === 3 && col === 'A') || (car === 5 && row === 2 && col === 'A') || (car === 8 && row === 6 && col === 'A'))],
+  // 5号車は優先シートの 2A だけ空き、8号車は普通の 6A が空き → 同じ号車の中で後回しなので 5号車2A（優先シート）
+  ['はこね22号 (EXE10)', '08:30', '09:30', { 一般席: 'o' }, 10, (car, row, col) => !((car === 5 && row === 2 && col === 'A') || (car === 8 && row === 6 && col === 'A'))],
 ];
+// 実サイトと同じく 5・8号車の前方に優先シート（車いす席・介助者席）がある
+const PRIORITY = ['1A', '2A', '2B', '2D', '3C', '3D'];
 
 function seatMapScript(trainId) {
   const t = timetable[trainId];
   const data = {};
   for (let car = 1; car <= t[4]; car++) {
     data[car] = [];
-    for (let row = 14; row >= 1; row--) for (const col of COLS) data[car].push([row, col, t[5](car, row, col)]);
+    for (let row = 14; row >= 1; row--) for (const col of COLS) data[car].push([row, col, t[5](car, row, col), (car === 5 || car === 8) && PRIORITY.includes(row + col)]);
   }
   return `<script>
   const DATA = ${JSON.stringify(data)};
   function render(car){
     const code = (r, c) => (car === 10 ? 'A' : String(car)) + String(r).padStart(2, '0') + c;
-    const rows = DATA[car].map(([r, c, taken]) => '<td><div class="seat"><input class="custom-control-input seat_checkbox' + (taken ? ' disabled_seat' : '') + '" type="checkbox" name="seat_no" value="' + code(r, c) + '" id="checkbox_' + code(r, c) + '" data-wheelchair="false"' + (taken ? ' disabled' : '') + '><label class="custom-control-label" for="checkbox_' + code(r, c) + '"><span>' + r + c + '</span></label></div></td>').join('');
+    const rows = DATA[car].map(([r, c, taken, pr]) => '<td><div class="seat"><input class="custom-control-input seat_checkbox' + (taken ? ' disabled_seat' : '') + '" type="checkbox" name="seat_no" value="' + code(r, c) + '" id="checkbox_' + code(r, c) + '" data-wheelchair="' + (pr && !taken ? 'true' : 'false') + '"' + (taken ? ' disabled' : '') + '><label class="custom-control-label" for="checkbox_' + code(r, c) + '">' + (pr ? '<img src="/images/icon-care-seat.svg" class="icon-seatmap-wheelchair icon-care-seat">' : '') + '<span>' + r + c + '</span></label></div></td>').join('');
     setTimeout(() => { document.getElementById('divInputSeatMap').innerHTML = '<div class="seat_map"><div class="seat_map_gousha_label">' + car + '号車 一般席</div><table><tr>' + rows + '</tr></table></div>'; }, 150);
   }
   document.getElementById('seatmap_choice_id').addEventListener('change', (e) => {

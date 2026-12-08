@@ -457,13 +457,22 @@ async function pickSeatInner(page, { allowAisle, current = null }) {
       const lab = e.nextElementSibling;
       const m = (lab?.textContent || '').trim().match(/^(\d{1,2})([A-D])$/);
       if (!m) return null;
-      const wheelchair = e.getAttribute('data-wheelchair') === 'true' || !!lab.querySelector('.icon-wc-seat');
-      return { id: e.id, row: +m[1], col: m[2], free: !e.disabled && !/disabled_seat/.test(e.className) && !wheelchair };
+      // 優先シート（車いす席・介助者席。5・8号車にある）は、同じ号車の普通の席より後回しにする
+      const priority = e.getAttribute('data-wheelchair') === 'true' || !!lab.querySelector('.icon-wc-seat, .icon-care-seat, .icon-seatmap-wheelchair');
+      return { id: e.id, row: +m[1], col: m[2], priority, free: !e.disabled && !/disabled_seat/.test(e.className) };
     }).filter(Boolean);
-    const rank = (car, col) => {
+    const rank = (car, col, priority) => {
       const ci = cars.indexOf(car);
       const tier = colsW.includes(col) ? 0 : 1;
-      return tier * 10000 + (ci < 0 ? 999 : ci) * 10 + (tier === 0 ? colsW.indexOf(col) : colsA.indexOf(col));
+      return tier * 10000 + (ci < 0 ? 999 : ci) * 10 + (priority ? 2 : 0) + (tier === 0 ? colsW.indexOf(col) : colsA.indexOf(col));
+    };
+    // 同じ号車の中では、普通の席（列の優先順）→ 優先シート（列の優先順）
+    const pickIn = (seats, cols) => {
+      for (const pr of [false, true]) for (const col of cols) {
+        const st = seats.find((x) => x.free && x.col === col && x.priority === pr);
+        if (st) return st;
+      }
+      return null;
     };
     const cache = {};
     let best = null;
@@ -471,25 +480,19 @@ async function pickSeatInner(page, { allowAisle, current = null }) {
       if (!(await show(car))) continue;
       const seats = read();
       cache[car] = seats;
-      for (const col of colsW) {
-        const st = seats.find((x) => x.free && x.col === col);
-        if (st) { best = { car, ...st }; break; }
-      }
-      if (best) break;
+      const st = pickIn(seats, colsW);
+      if (st) { best = { car, ...st }; break; }
     }
     if (!best && allowAisle) {
       for (const car of cars) {
-        for (const col of colsA) {
-          const st = (cache[car] || []).find((x) => x.free && x.col === col);
-          if (st) { best = { car, ...st }; break; }
-        }
-        if (best) break;
+        const st = pickIn(cache[car] || [], colsA);
+        if (st) { best = { car, ...st }; break; }
       }
     }
     const scanned = Object.keys(cache).length;
     if (!best) return { none: true, scanned, times };
-    best.rank = rank(best.car, best.col);
-    if (current && best.rank >= rank(current.car, current.col)) return { none: true, notBetter: true, scanned, times };
+    best.rank = rank(best.car, best.col, best.priority);
+    if (current && best.rank >= rank(current.car, current.col, current.priority)) return { none: true, notBetter: true, scanned, times };
     await show(best.car);
     const input = document.getElementById(best.id);
     if (!input.checked) document.querySelector(`label[for="${best.id}"]`)?.click();
@@ -498,7 +501,7 @@ async function pickSeatInner(page, { allowAisle, current = null }) {
     return { seat: best, scanned, times };
   }, { order: CAR_ORDER, colsW: COLS_WINDOW, colsA: COLS_AISLE, allowAisle, current: current && current.car ? { car: current.car, col: current.col } : null });
   if (r.times?.length) console.log(`  内訳(ms): ${r.times.join(' / ')}`);
-  if (r.seat) r.seat.label = `${r.seat.car}号車 ${r.seat.row}${r.seat.col}席`;
+  if (r.seat) r.seat.label = `${r.seat.car}号車 ${r.seat.row}${r.seat.col}席${r.seat.priority ? '（優先シート）' : ''}`;
   return r;
 }
 

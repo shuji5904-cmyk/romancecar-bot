@@ -46,14 +46,17 @@ check('purchase（A列優先: 5号車のA/Dが満席なので 8号車4A を購�
 state.bought = null;
 r = await run('purchase', { WINDOW_SIDE: 'D', OUT_DIR: 'test/out-d' });
 b = new URLSearchParams(state.bought || '');
-check('purchase（D列優先なら 8号車2D）', r.status === 0 && b.get('seat') === '802D', r);
+check('purchase（D列優先なら 8号車9D）', r.status === 0 && b.get('seat') === '809D', r);
 
 state.bought = null;
 r = await run('purchase', { TIME_FROM: '0815', TIME_TO: '0825', OUT_DIR: 'test/out-dir1' });
-check('新宿着は 5号車が先（5号車3A）', new URLSearchParams(state.bought || '').get('seat') === '503A', r);
+check('新宿着は 5号車が先。普通の席（3A）を優先シート（2A）より先に選ぶ', new URLSearchParams(state.bought || '').get('seat') === '503A', r);
 state.bought = null;
 r = await run('purchase', { TIME_FROM: '0815', TIME_TO: '0825', DIRECTION: '新宿発', OUT_DIR: 'test/out-dir2' });
 check('新宿発は 8号車が先（8号車6A）', new URLSearchParams(state.bought || '').get('seat') === '806A', r);
+state.bought = null;
+r = await run('purchase', { TIME_FROM: '0828', TIME_TO: '0832', OUT_DIR: 'test/out-prio' });
+check('5号車に普通の席が無ければ、8号車より先に 5号車の優先シート（5号車2A）', new URLSearchParams(state.bought || '').get('seat') === '502A' && /優先シート/.test(r.stdout), r);
 
 state.bought = null;
 r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', MAX_MINUTES: '0', OUT_DIR: 'test/out-tenbo' });

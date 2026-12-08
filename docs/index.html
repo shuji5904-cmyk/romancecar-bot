@@ -178,7 +178,7 @@ const CAR_HINT = { 新宿着: '5→8→9→10→4→6→7→3→2→1', 新宿�
 const updLabel = () => {
   const d = document.querySelector('input[name=dir]:checked').value;
   $('stLabel').textContent = d === '新宿着' ? '乗る駅' : '降りる駅';
-  $('carHint').textContent = `号車は ${CAR_HINT[d]} の順で探します。出発20分前までは窓側（A・D列）だけ、20分前からは通路側（B・C列）も買います。`;
+  $('carHint').textContent = `号車は ${CAR_HINT[d]} の順で探します。5・8号車の優先シートは、その号車の普通の席が無いときに選びます。出発20分前までは窓側（A・D列）だけ、20分前からは通路側（B・C列）も買います。`;
 };
 document.querySelectorAll('input[name=dir]').forEach((r) => r.addEventListener('change', updLabel));
 updLabel();
