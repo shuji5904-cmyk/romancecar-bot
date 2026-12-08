@@ -55,6 +55,13 @@ state.bought = null;
 r = await run('purchase', { TIME_FROM: '0815', TIME_TO: '0825', DIRECTION: '新宿発', OUT_DIR: 'test/out-dir2' });
 check('新宿発は 8号車が先（8号車6A）', new URLSearchParams(state.bought || '').get('seat') === '806A', r);
 state.bought = null;
+r = await run('purchase', { TIME_FROM: '0835', TIME_TO: '0837', OUT_DIR: 'test/out-row1' });
+check('号車の中の座席番号: 新宿着は 4→6→8… の順（5号車4A）', new URLSearchParams(state.bought || '').get('seat') === '504A', r);
+state.bought = null;
+r = await run('purchase', { TIME_FROM: '0835', TIME_TO: '0837', DIRECTION: '新宿発', OUT_DIR: 'test/out-row2' });
+check('号車の中の座席番号: 新宿発は 17→16→… の順（5号車13A）', new URLSearchParams(state.bought || '').get('seat') === '513A', r);
+
+state.bought = null;
 r = await run('purchase', { TIME_FROM: '0828', TIME_TO: '0832', OUT_DIR: 'test/out-prio' });
 check('5号車に普通の席が無ければ、8号車より先に 5号車の優先シート（5号車2A）', new URLSearchParams(state.bought || '').get('seat') === '502A' && /優先シート/.test(r.stdout), r);
 

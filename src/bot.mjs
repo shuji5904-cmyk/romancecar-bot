@@ -468,6 +468,10 @@ function verifyDetail(text) {
 // 号車の優先順。存在しない号車は飛ばす
 // 新宿着（→新宿へ）と新宿発（新宿から→）で優先順を変える
 const CAR_ORDER = T.direction === '新宿発' ? [8, 9, 10, 7, 5, 6, 4, 3, 2, 1] : [5, 8, 9, 10, 4, 6, 7, 3, 2, 1];
+// 号車の中での座席番号（列）の優先順。ここに無い番号は最後に、小さい順で
+const ROW_ORDER = T.direction === '新宿発'
+  ? [17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
+  : [4, 6, 8, 10, 5, 7, 9, 11, 12, 13, 14, 15, 16, 17, 3, 2, 1];
 const COLS_WINDOW = T.windowSide === 'D' ? ['D', 'A'] : ['A', 'D'];
 const COLS_AISLE = T.windowSide === 'D' ? ['C', 'B'] : ['B', 'C'];
 
@@ -485,7 +489,7 @@ async function pickSeat(page, opts) {
 // 号車の切り替え・空席の読み取り・座席のクリックを、ブラウザの中でまとめて行う（やり取りの待ち時間を減らすため）
 async function pickSeatInner(page, { allowAisle, current = null }) {
   if (!(await page.locator('#seatmap_choice_id').count())) return { error: 'シートマップの選択欄が見つかりません' };
-  const r = await page.evaluate(async ({ order, colsW, colsA, allowAisle, current }) => {
+  const r = await page.evaluate(async ({ order, rowOrder, colsW, colsA, allowAisle, current }) => {
     const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
     const curCar = () => parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10);
     const waitFor = async (fn, ms, what) => {
@@ -526,10 +530,11 @@ async function pickSeatInner(page, { allowAisle, current = null }) {
       const tier = colsW.includes(col) ? 0 : 1;
       return tier * 10000 + (ci < 0 ? 999 : ci) * 10 + (priority ? 2 : 0) + (tier === 0 ? colsW.indexOf(col) : colsA.indexOf(col));
     };
-    // 同じ号車の中では、普通の席（列の優先順）→ 優先シート（列の優先順）
+    const rowRank = (r) => (rowOrder.includes(r) ? rowOrder.indexOf(r) : 100 + r);
+    // 同じ号車の中では、普通の席 → 優先シート。その中で列（A/D など）の優先順 → 座席番号の優先順
     const pickIn = (seats, cols) => {
       for (const pr of [false, true]) for (const col of cols) {
-        const st = seats.find((x) => x.free && x.col === col && x.priority === pr);
+        const st = seats.filter((x) => x.free && x.col === col && x.priority === pr).sort((a, b) => rowRank(a.row) - rowRank(b.row))[0];
         if (st) return st;
       }
       return null;
@@ -559,7 +564,7 @@ async function pickSeatInner(page, { allowAisle, current = null }) {
     if (!input.checked) input.click();
     if (!input.checked) return { error: '座席を選べませんでした', scanned, times };
     return { seat: best, scanned, times };
-  }, { order: CAR_ORDER, colsW: COLS_WINDOW, colsA: COLS_AISLE, allowAisle, current: current && current.car ? { car: current.car, col: current.col } : null });
+  }, { order: CAR_ORDER, rowOrder: ROW_ORDER, colsW: COLS_WINDOW, colsA: COLS_AISLE, allowAisle, current: current && current.car ? { car: current.car, col: current.col } : null });
   if (r.times?.length) console.log(`  内訳(ms): ${r.times.join(' / ')}`);
   if (r.seat) r.seat.label = `${r.seat.car}号車 ${r.seat.row}${r.seat.col}席${r.seat.priority ? '（優先シート）' : ''}`;
   return r;
