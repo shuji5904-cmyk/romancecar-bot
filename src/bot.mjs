@@ -921,8 +921,9 @@ page.on('dialog', (d) => d.accept().catch(() => {}));
 if (T.mode === 'tickets') {
   let code = 0;
   try {
-    const lines = await publishTickets(await readTickets(page)); // 予約一覧を直接開く（必要ならその場でログイン）
-    await notify('購入済みのきっぷ', lines.length ? lines.join('\n') : '今日以降のきっぷはありません。', { tags: 'ticket' });
+    // 予約一覧を直接開いて読み、開始画面用のデータだけを送る（ntfy の通知は鳴らさない）
+    const lines = await publishTickets(await readTickets(page));
+    console.log(`きっぷ一覧を更新しました（${lines.length}件）`);
   } catch (e) {
     code = 1;
     const shot = await snap(page, 'tickets-error', true);

@@ -88,7 +88,7 @@ state.balance = 3620;
 
 state.tickets = [{ date: d10, id: 1, f: 5, t: 0, car: 4, seat: '11B' }];
 r = await run('tickets', { OUT_DIR: 'test/out-tickets' });
-check('購入済みきっぷの一覧を読む', r.status === 0 && /購入済みのきっぷ/.test(r.stdout) && /04号車 11B席/.test(r.stdout) && /\[data:tickets\]/.test(r.stdout), r);
+check('購入済みきっぷの一覧を読む（通知は送らず、画面用のデータだけ送る）', r.status === 0 && /きっぷ一覧を更新しました（1件）/.test(r.stdout) && /\[data:tickets\]/.test(r.stdout) && !/\[通知\]/.test(r.stdout), r);
 
 const chg = { MODE: 'change_dryrun', TARGET_DATE: d10, TICKET: `${d10} 0809`, TIME_FROM: '0809', TIME_TO: '0809' };
 r = await run('change_dryrun', { ...chg, OUT_DIR: 'test/out-chgdry' });

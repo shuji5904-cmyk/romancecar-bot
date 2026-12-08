@@ -319,7 +319,7 @@ $('refresh').addEventListener('click', async () => {
       await new Promise((r) => setTimeout(r, 2000));
       const d = await fetchTicketData(since).catch(() => null);
       if (d) { renderTickets(d); show($('tkMsg'), true, '最新の一覧に更新しました。'); break; }
-      if (k === 89) show($('tkMsg'), false, '時間内に更新できませんでした。ntfy の通知を確認してください。');
+      if (k === 89) show($('tkMsg'), false, '時間内に更新できませんでした。少し待ってから、もう一度「最新に更新」を押してください。');
     }
   }
   b.disabled = false; b.textContent = '最新に更新';
