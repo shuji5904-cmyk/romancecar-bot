@@ -184,7 +184,7 @@ async function ensureLoggedIn(page) {
   await page.waitForLoadState('domcontentloaded').catch(() => {});
   console.log(`  ログインボタン→画面表示: ${Date.now() - tl}ms`);
   await settle(page);
-  console.log(`  ログイン後の表示待ち: ${Date.now() - tl}ms`);
+  console.log(`  ログイン後の表示待ち: ${Date.now() - tl}ms → ${page.url().replace(/\d/g, '9')}`);
   if (await visible(page.locator(pwSel).first())) {
     const shot = await snap(page, 'login-failed', true);
     await notify('ログインできませんでした', '会員番号かパスワードを確認してください。アカウントロックを避けるため監視を止めました。', { priority: 'high', tags: 'warning', file: shot });
@@ -690,8 +690,11 @@ async function readTickets(page) {
   // ログインしていなければ（ログイン画面やトップに飛ばされたら）ログインしてから開き直す
   if (!page.url().includes('reservationList') || (await visible(page.locator('input[type=password]').first()))) {
     await ensureLoggedIn(page);
-    await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await settle(page);
+    // ログイン後に元の予約一覧へ自動で戻る場合は、開き直さない
+    if (!page.url().includes('reservationList')) {
+      await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await settle(page);
+    }
     if (!page.url().includes('reservationList')) throw new Error('予約一覧を開けませんでした');
     lap('ログインして開き直す');
   }
