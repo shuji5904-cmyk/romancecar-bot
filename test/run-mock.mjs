@@ -16,7 +16,7 @@ function run(mode, extra = {}) {
       START_URL: url, LOGIN_ID: '12345', LOGIN_PW: 'pass',
       TARGET_DATE: '2099-12-08', DIRECTION: '新宿着', STATION: '秦野',
       TIME_FROM: '0800', TIME_TO: '0830',
-      MODE: mode, INTERVAL_SEC: '60', OUT_DIR: `test/out-${mode}`, NTFY_TOPIC: '', TEST_FAST: '1',
+      MODE: mode, INTERVAL_SEC: '60', OUT_DIR: `test/out-${mode}`, NTFY_TOPIC: '', TEST_FAST: '1', SESSION_FILE: 'test/out-session/state.enc',
       ...extra,
     };
     const child = spawn(process.execPath, ['src/bot.mjs'], { env });
@@ -81,9 +81,11 @@ r = await run('reserve', { TIME_FROM: '0828', TIME_TO: '0832', MAX_MINUTES: '0',
 check('予約のみの受付が終わった列車は何もしない', !state.bought && /受付が終わっています/.test(r.stdout), r);
 
 state.bought = null;
-r = await run('multi_purchase', { TARGET_DATE: '2099-12-08,2099-12-09,2020-01-01', OUT_DIR: 'test/out-multi' });
+const d11 = new Date(Date.now() + 9 * 3600e3 + 11 * 86400e3).toISOString().slice(0, 10);
+const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+r = await run('multi_purchase', { TARGET_DATE: `${d10},${d11},2020-01-01,2099-12-08`, OUT_DIR: 'test/out-multi' });
 check('複数日モード（監視せず各日1回。空いている2日分を購入し、過去の日は見送り、まとめて1回通知）',
-  r.status === 0 && /複数日の購入結果：2\/3日/.test(r.stdout) && /12\/8 ◯ 08:09発 モーニングウェイ10号 \(EXE10\) 8号車 4A席/.test(r.stdout) && /1\/1 × 時間帯を過ぎています/.test(r.stdout) && (r.stdout.match(/\[通知\]/g) || []).length === 1 && /きっぷ一覧を更新しました/.test(r.stdout), r);
+  r.status === 0 && /複数日の購入結果：2\/4日/.test(r.stdout) && r.stdout.includes(`${md(d10)} ◯ 08:09発 モーニングウェイ10号 (EXE10) 8号車 4A席`) && /12\/8 × まだ発売前/.test(r.stdout) && /1\/1 × 時間帯を過ぎています/.test(r.stdout) && (r.stdout.match(/\[通知\]/g) || []).length === 1 && /きっぷ一覧を更新しました/.test(r.stdout), r);
 
 state.bought = null;
 state.balance = 500;
@@ -109,8 +111,12 @@ check('今の席（8号車4A）より良い席が無ければ変更しない', !
 r = await run('change', { ...chg, MODE: 'change', TICKET: `${d10} 0706`, OUT_DIR: 'test/out-chg3' });
 check('変更するきっぷが無ければ止まる', /変更するきっぷが見つかりません/.test(r.stdout) && !state.changed, r);
 
+r = await run('tickets', { OUT_DIR: 'test/out-sess1' });
+const r2 = await run('tickets', { OUT_DIR: 'test/out-sess2' });
+check('ログイン状態の使い回し（2回目はログインせずに一覧を読む）', r2.status === 0 && /保存済みのログイン状態を使います/.test(r2.stdout) && !/ログインボタン/.test(r2.stdout) && /きっぷ一覧を更新しました/.test(r2.stdout), r2);
+
 r = await run('purchase', { LOGIN_PW: 'wrong', OUT_DIR: 'test/out-badlogin' });
-check('ログイン失敗で停止', r.status === 1 && /ログインできませんでした/.test(r.stdout), r);
+check('ログイン失敗で停止（保存済みのログイン状態はパスワードが違うと読めない）', r.status === 1 && /ログインできませんでした/.test(r.stdout) && !/保存済みのログイン状態を使います/.test(r.stdout), r);
 
 srv.close();
 process.exit(ok ? 0 : 1);

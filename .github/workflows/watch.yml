@@ -76,6 +76,13 @@ jobs:
           key: pw-shell-${{ runner.os }}-${{ hashFiles('package.json') }}
       - name: ブラウザの準備
         run: npx playwright install --only-shell chromium
+      # 前回のログイン状態（暗号化済み）を読み込む。有効ならログインを省ける
+      - name: ログイン状態の読み込み
+        uses: actions/cache/restore@v4
+        with:
+          path: session
+          key: rc-session-${{ github.run_id }}
+          restore-keys: rc-session-
       - name: 監視・購入
         run: node src/bot.mjs
         env:
@@ -95,6 +102,12 @@ jobs:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: ログイン状態の保存
+        if: always() && hashFiles('session/state.enc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: session
+          key: rc-session-${{ github.run_id }}-${{ github.run_attempt }}
       # 非公開リポジトリのときだけ画面記録を保存（公開リポジトリだと誰でも見られるため）
       - name: 画面の記録を保存
         if: always() && github.event.repository.private

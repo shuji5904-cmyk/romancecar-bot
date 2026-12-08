@@ -3,6 +3,8 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import cfg from './site.config.mjs';
 import { notify, readCommands, publishData } from './notify.mjs';
 
@@ -247,6 +249,7 @@ async function ensureLoggedIn(page) {
     await notify('ログインできませんでした', '会員番号かパスワードを確認してください。アカウントロックを避けるため監視を止めました。', { priority: 'high', tags: 'warning', file: shot });
     process.exit(1);
   }
+  await saveSession(page.context()); // 次回はログインを省けるように保存
 }
 
 // ---------- 検索フォーム ----------
@@ -956,10 +959,40 @@ async function relaunch() {
 }
 
 // ---------- メイン ----------
+// ---------- ログイン状態の保存・使い回し ----------
+// GitHub の保存領域（キャッシュ）に置くため、会員番号とパスワードから作った鍵で暗号化する。
+// 鍵になるパスワードは GitHub の Secrets にしか無いので、保存領域だけを見ても中身は読めない。
+const SESSION_FILE = env.SESSION_FILE || 'session/state.enc';
+const sessKey = () => crypto.createHash('sha256').update(`${env.LOGIN_ID}\n${env.LOGIN_PW}\nromancecar-session`).digest();
+function loadSession() {
+  try {
+    const buf = fs.readFileSync(SESSION_FILE);
+    const d = crypto.createDecipheriv('aes-256-gcm', sessKey(), buf.subarray(0, 12));
+    d.setAuthTag(buf.subarray(12, 28));
+    const st = JSON.parse(Buffer.concat([d.update(buf.subarray(28)), d.final()]).toString());
+    console.log('  保存済みのログイン状態を使います');
+    return st;
+  } catch {
+    return undefined;
+  }
+}
+async function saveSession(ctx) {
+  try {
+    const st = await ctx.storageState();
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', sessKey(), iv);
+    const enc = Buffer.concat([c.update(JSON.stringify(st)), c.final()]);
+    fs.mkdirSync(path.dirname(SESSION_FILE), { recursive: true });
+    fs.writeFileSync(SESSION_FILE, Buffer.concat([iv, c.getAuthTag(), enc]));
+  } catch (e) {
+    console.log(`ログイン状態の保存に失敗: ${e.message}`);
+  }
+}
+
 // GitHub の実行環境に最初から入っている Chrome を使う（ブラウザのダウンロード時間を省くため）
 const tLaunch = Date.now();
 const browser = await chromium.launch({ headless: true, executablePath: env.CHROME_PATH && fs.existsSync(env.CHROME_PATH) ? env.CHROME_PATH : undefined });
-const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 1280, height: 900 } });
+const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 1280, height: 900 }, storageState: loadSession() });
 context.setDefaultTimeout(15000);
 // 表示に不要な通信（フォント・動画）を省いて速くする
 await context.route('**/*', (route) => {
@@ -981,6 +1014,7 @@ if (T.mode === 'tickets') {
     const shot = await snap(page, 'tickets-error', true);
     await notify('きっぷ一覧を読めませんでした', e.message, { priority: 'high', tags: 'warning', file: shot });
   }
+  await saveSession(context);
   await browser.close();
   process.exit(code);
 }
@@ -1095,6 +1129,7 @@ try {
   }
 } finally {
   if (ONESHOT) console.log('@@RESULT ' + JSON.stringify(oneshotResult));
+  await saveSession(context);
   await browser.close();
 }
 process.exit(exitCode);
