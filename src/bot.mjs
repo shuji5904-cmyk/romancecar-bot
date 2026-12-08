@@ -547,7 +547,7 @@ async function attempt(page) {
 
 // ---------- 画面構造の調査（読み取りのみ。個人情報になりうる文字は伏せて記録する）----------
 const SAFE_TEXT = /^(\d{1,2}[A-D]|\d{1,2}|[◀▶◁▷]?\s*(新宿|秦野|小田原|箱根湯本|相模大野)\s*[◀▶◁▷]?|.*号車.*|変更|変更する|変更実行|購入|購入実行|払戻|空席照会|予約一覧|選\s*択|前頁|次頁|戻る|一般席|後展望席|前展望席|シートマップ.*|窓側.*|通路側.*|指定しない|キャンセル|乗降口|進行方向|新宿方面|.*方面|座席.*|号車|購入履歴|購入済|乗車日|列車名|時間|人数|座席種別|購入額|予約リストは以上です。)$/;
-async function maskedHtml(page, finder, label, max = 7000) {
+async function maskedHtml(page, finder, label, max = 7000, marker = null) {
   const html = await page.evaluate(([src, safe]) => {
     const el = new Function('return (' + src + ')')()();
     if (!el) return '(見つかりません)';
@@ -560,19 +560,20 @@ async function maskedHtml(page, finder, label, max = 7000) {
     }
     for (const e of c.querySelectorAll('*')) {
       for (const a of [...e.attributes]) {
-        if (/^(href|value|onclick|data-.*|id|name|for|action)$/.test(a.name) && /[A-Za-z0-9_\-]{20,}/.test(a.value)) e.setAttribute(a.name, '…');
+        if (/^(href|action|onclick|formaction)$/.test(a.name)) e.setAttribute(a.name, a.value.replace(/\d/g, '9'));
+        else if (/^(value|data-.*|id|name|for)$/.test(a.name) && /[A-Za-z0-9_\-]{20,}/.test(a.value)) e.setAttribute(a.name, '…');
       }
     }
     return c.outerHTML.replace(/\s+/g, ' ');
   }, [finder.toString(), SAFE_TEXT.source]).catch((e) => `失敗: ${e.message}`);
-  console.log(`\n===== HTML(伏せ字): ${label} (${page.url().replace(/[?#].*/, '')}) =====\n${html.slice(0, max)}\n`);
+  const at = marker ? Math.max(0, html.indexOf(marker)) : 0;
+  console.log(`\n===== HTML(伏せ字): ${label} (${page.url().replace(/[?#].*/, '').replace(/\d/g, '9')}) =====\n${html.slice(at, at + max)}\n`);
 }
 
 async function explore(page) {
   await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
   await settle(page);
   await ensureLoggedIn(page);
-  // 1) 新規予約の詳細画面でシートマップを開く
   await openSearch(page);
   await fillSearch(page);
   await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
@@ -582,28 +583,21 @@ async function explore(page) {
     const sel = page.locator(`[data-rcbot="${t.idx}"]`).first();
     await sel.click().catch(() => sel.evaluate((e) => e.click()));
     await settle(page);
-    const map = page.getByLabel(cfg.text.seatMapCheckbox).first();
-    if (!(await map.isChecked().catch(() => true))) await map.check({ force: true }).catch(() => {});
+    await page.locator('#seatmap_choice_id').check({ force: true }).catch(() => {});
     await settle(page);
-    await maskedHtml(page, () => { let e = [...document.querySelectorAll('*')].find((x) => x.childElementCount === 0 && /進行方向/.test(x.textContent)); for (let i = 0; i < 4 && e && e.parentElement; i++) e = e.parentElement; return e; }, 'シートマップ周辺', 9000);
-    await maskedHtml(page, () => { let e = [...document.querySelectorAll('*')].find((x) => x.childElementCount === 0 && /^\s*号車\s*$/.test(x.textContent)); for (let i = 0; i < 2 && e && e.parentElement; i++) e = e.parentElement; return e; }, '号車ボタン周辺', 4000);
-    const car5 = page.getByRole('button', { name: /^\s*5\s*$/ }).or(page.getByRole('link', { name: /^\s*5\s*$/ })).first();
-    if (await visible(car5)) {
-      await car5.click();
+    await sleep(1500);
+    await maskedHtml(page, () => document.querySelector('#seatmap_choice_id').closest('form'), 'シートマップ（号車ボタン以降）', 14000, 'gousha_sitei_top');
+    const car = page.locator('label[for=gousha_sitei_top]').locator('xpath=../..').getByText(/^\s*5\s*$/).first();
+    if (await visible(car)) {
+      await car.click();
       await settle(page);
-      await maskedHtml(page, () => { let e = [...document.querySelectorAll('*')].find((x) => x.childElementCount === 0 && /進行方向/.test(x.textContent)); for (let i = 0; i < 4 && e && e.parentElement; i++) e = e.parentElement; return e; }, '5号車を押した後', 3000);
-    }
+      await sleep(1000);
+      await maskedHtml(page, () => document.querySelector('#seatmap_choice_id').closest('form'), '5号車を押した後', 5000, 'gousha_sitei_top');
+    } else console.log('5号車ボタンが見つかりません');
   }
-  // 2) 予約一覧
   const list = await findClickable(page, /予約一覧/);
   if (list) await clickAndSettle(page, list);
-  await maskedHtml(page, () => { let e = [...document.querySelectorAll('th, td, div, span')].find((x) => x.childElementCount === 0 && /購入履歴/.test(x.textContent)); for (let i = 0; i < 6 && e && e.parentElement; i++) e = e.parentElement; return e; }, '予約一覧（1件目周辺）', 9000);
-  // 3) 変更ボタンを押した先（入力画面まで。確定はしない）
-  const chg = await findClickable(page, /^\s*変更\s*$/);
-  if (chg) {
-    await clickAndSettle(page, chg);
-    await dumpDomMasked(page, '列車変更 入力');
-  }
+  await maskedHtml(page, () => document.querySelector('main') || document.body, '予約一覧', 12000, '購入履歴');
 }
 
 async function dumpDomMasked(page, label) {
