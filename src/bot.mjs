@@ -778,52 +778,28 @@ async function explore(page) {
   await fillSearch(page);
   await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
   const trains = await searchAll(page);
-  console.log(`列車 ${trains.length}件 / 空きあり ${trains.filter((x) => trainAvailable(x)).length}件`);
   const t = trains.find((x) => trainAvailable(x));
-  if (t) {
-    const sel = page.locator(`[data-rcbot="${t.idx}"]`).first();
-    await sel.click().catch(() => sel.evaluate((e) => e.click()));
-    await settle(page);
-    await page.locator('#seatmap_choice_id').check({ force: true }).catch(() => {});
-    await settle(page);
-    const cars = await page.locator('label[for^="carriage-"]').count();
-    console.log(`号車ボタン ${cars}個`);
-    for (let i = 0; i < cars; i++) {
-      const lab = page.locator('label[for^="carriage-"]').nth(i);
-      if (!(await visible(lab))) continue;
-      await lab.click().catch(() => {});
-      await sleep(1200);
-      const st = await page.evaluate(() => {
-        const ins = [...document.querySelectorAll('input.seat_checkbox')].filter((e) => e.offsetParent !== null || e.closest('.seat')?.offsetParent !== null);
-        const cls = new Set();
-        let dis = 0, chk = 0;
-        let sampleDis = '';
-        for (const e of ins) {
-          if (e.disabled) { dis++; if (!sampleDis) sampleDis = e.closest('td').outerHTML.replace(/\s+/g, ' ').slice(0, 400); }
-          if (e.checked) chk++;
-          cls.add('in:' + e.className + '|lb:' + (e.nextElementSibling?.className || '') + '|dv:' + (e.parentElement?.className || '') + '|td:' + (e.closest('td')?.className || '') + (e.disabled ? '|disabled' : ''));
-        }
-        const label = document.querySelector('.seat_map_gousha_label')?.textContent.trim();
-        const vals = ins.slice(0, 2).map((e) => e.value + '/' + (e.nextElementSibling?.textContent.trim() || ''));
-        return { label, total: ins.length, dis, chk, cls: [...cls], vals, sampleDis };
-      });
-      console.log(JSON.stringify(st));
-    }
+  if (!t) return console.log('空きのある列車なし');
+  const sel = page.locator(`[data-rcbot="${t.idx}"]`).first();
+  await sel.click().catch(() => sel.evaluate((e) => e.click()));
+  await settle(page);
+  const reqs = [];
+  page.on('request', (r) => reqs.push(`${r.method()} ${r.resourceType()} ${r.url().replace(/\d/g, '9').slice(0, 90)}`));
+  let t0 = Date.now();
+  await page.locator('#seatmap_choice_id').check({ force: true });
+  await page.waitForSelector('.seat_map_gousha_label', { timeout: 10000 });
+  console.log(`シートマップ表示: ${Date.now() - t0}ms / 通信 ${reqs.length}件 ${reqs.join(' | ')}`);
+  console.log('表示中の号車: ' + (await page.locator('.seat_map_gousha_label').first().textContent()));
+  for (const n of [5, 8, 9, 10, 4]) {
+    reqs.length = 0;
+    t0 = Date.now();
+    const ok = await showCar(page, n).catch((e) => 'err ' + e.message);
+    console.log(`${n}号車へ切替: ${Date.now() - t0}ms / 通信 ${reqs.length}件 ${reqs.join(' | ')} (${ok})`);
   }
-  const list = await findClickable(page, /予約一覧/);
-  if (list) await clickAndSettle(page, list);
-  const info = await page.evaluate(() => {
-    const items = [...document.querySelectorAll('.accordion-item')];
-    return {
-      items: items.length,
-      each: items.slice(0, 12).map((it) => {
-        const btns = [...it.querySelectorAll('a, button')].map((b) => `${b.tagName}:${(b.innerText || '').trim().slice(0, 6)}:${(b.getAttribute('href') || '').replace(/\d/g, '9')}:${(b.getAttribute('onclick') || '').replace(/\d/g, '9').slice(0, 60)}`).filter((x) => !/^BUTTON::/.test(x));
-        return btns;
-      }),
-      pager: [...document.querySelectorAll('a, button')].filter((b) => /頁/.test(b.innerText || '')).map((b) => `${b.tagName}:${b.innerText.trim()}:${b.className}:${(b.getAttribute('href') || '').replace(/\d/g, '9')}`),
-    };
-  });
-  console.log(JSON.stringify(info, null, 1));
+  const scripts = await page.$$eval('#divInputSeatMap script', (ss) => ss.map((x) => x.textContent.replace(/\s+/g, ' ').replace(/\d/g, '9').slice(0, 600)));
+  console.log('シートマップ内のscript: ' + scripts.join(' || '));
+  const all = await page.$$eval('input.seat_checkbox', (es) => es.length);
+  console.log(`ページ内の座席チェックボックス数: ${all}`);
 }
 
 async function dumpDomMasked(page, label) {
