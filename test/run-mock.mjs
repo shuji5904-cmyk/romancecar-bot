@@ -6,13 +6,16 @@ const srv = await start();
 const url = `http://127.0.0.1:${srv.address().port}/wsr/`;
 let ok = true;
 
+// 10日後（日本時間）
+const d10 = new Date(Date.now() + 9 * 3600e3 + 10 * 86400e3).toISOString().slice(0, 10);
+
 function run(mode, extra = {}) {
   return new Promise((resolve) => {
     const env = {
       ...process.env,
       START_URL: url, LOGIN_ID: '12345', LOGIN_PW: 'pass',
       TARGET_DATE: '2099-12-08', DIRECTION: '新宿着', STATION: '秦野',
-      TIME_FROM: '0800', TIME_TO: '0830', ADULTS: '1', CHILDREN: '0',
+      TIME_FROM: '0800', TIME_TO: '0830',
       MODE: mode, INTERVAL_SEC: '60', OUT_DIR: `test/out-${mode}`, NTFY_TOPIC: '', TEST_FAST: '1',
       ...extra,
     };
@@ -34,11 +37,16 @@ let r = await run('probe');
 check('probe（列車を読み取り、詳細画面まで進む）', r.status === 0 && /読み取れた列車/.test(r.stdout) && /照合NG=なし/.test(r.stdout), r);
 
 r = await run('dryrun');
-check('dryrun（2回目の照会で空いた列車の購入直前で止まる）', r.status === 0 && /テスト成功/.test(r.stdout) && /モーニングウェイ10号/.test(r.stdout) && !state.bought, r);
+check('dryrun（空いた列車で、シートマップから 8号車4A を選んで購入直前で止まる）', r.status === 0 && /テスト成功/.test(r.stdout) && /モーニングウェイ10号/.test(r.stdout) && /8号車 4A席/.test(r.stdout) && !state.bought, r);
 
 r = await run('purchase');
-const b = new URLSearchParams(state.bought || '');
-check('purchase（時間帯内の列車をポイントで購入）', r.status === 0 && /予約・購入が完了/.test(r.stdout) && b.get('id') === '1' && b.get('mode') === 'buy' && b.get('win') === 'only' && b.get('a') === '1', r);
+let b = new URLSearchParams(state.bought || '');
+check('purchase（A列優先: 5号車のA/Dが満席なので 8号車4A を購入）', r.status === 0 && /予約・購入が完了/.test(r.stdout) && b.get('id') === '1' && b.get('seat') === '804A' && b.get('mode') === 'buy', r);
+
+state.bought = null;
+r = await run('purchase', { WINDOW_SIDE: 'D', OUT_DIR: 'test/out-d' });
+b = new URLSearchParams(state.bought || '');
+check('purchase（D列優先なら 8号車2D）', r.status === 0 && b.get('seat') === '802D', r);
 
 state.bought = null;
 r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', MAX_MINUTES: '0', OUT_DIR: 'test/out-tenbo' });
@@ -46,12 +54,36 @@ check('一般席が満席なら（展望席が空いていても）買わない'
 
 state.bought = null;
 r = await run('purchase', { TIME_FROM: '0950', TIME_TO: '1000', MAX_MINUTES: '0', OUT_DIR: 'test/out-window' });
-check('20分前より前は窓側限定。窓側が無ければ買わずに監視を続ける', !state.bought && /窓側の席が取れませんでした/.test(r.stdout) && r.status === 0, r);
+check('20分前より前は A/D列のみ。B/C列しか空いていなければ買わずに監視を続ける', !state.bought && /窓側の席が取れませんでした/.test(r.stdout) && r.status === 0, r);
+
+state.bought = null;
+r = await run('purchase', { TIME_FROM: '0950', TIME_TO: '1000', TURBO_LEAD_MIN: '99999999', FAST_LEAD_MIN: '99999999', OUT_DIR: 'test/out-aisle' });
+b = new URLSearchParams(state.bought || '');
+check('20分前からは A/D列が無ければ B/C列（号車の優先順で 9号車）を購入', r.status === 0 && /^9\d\dB$/.test(b.get('seat') || ''), r);
 
 state.bought = null;
 state.balance = 500;
 r = await run('purchase', { OUT_DIR: 'test/out-nopoints' });
 check('ポイント不足なら買わずに終了', r.status === 0 && /ポイント不足のため購入しません/.test(r.stdout) && !state.bought, r);
+state.balance = 3620;
+
+state.tickets = [{ date: d10, id: 1, f: 5, t: 0, car: 4, seat: '11B' }];
+r = await run('tickets', { OUT_DIR: 'test/out-tickets' });
+check('購入済みきっぷの一覧を読む', r.status === 0 && /購入済みのきっぷ/.test(r.stdout) && /04号車 11B席/.test(r.stdout) && /\[data:tickets\]/.test(r.stdout), r);
+
+const chg = { MODE: 'change_dryrun', TARGET_DATE: d10, TICKET: `${d10} 0809`, TIME_FROM: '0809', TIME_TO: '0809' };
+r = await run('change_dryrun', { ...chg, OUT_DIR: 'test/out-chgdry' });
+check('変更テスト（同じ列車の 4号車11B → 8号車4A を選び、変更直前で止まる）', r.status === 0 && /テスト成功：変更ボタン/.test(r.stdout) && /8号車 4A席/.test(r.stdout) && !state.changed, r);
+
+r = await run('change', { ...chg, MODE: 'change', OUT_DIR: 'test/out-chg' });
+check('変更（同じ列車の 8号車4A に変更）', r.status === 0 && /変更が完了しました/.test(r.stdout) && state.changed === 'id=1&seat=804A' && state.tickets[0].car === 8 && !state.bought, r);
+
+state.changed = null;
+r = await run('change', { ...chg, MODE: 'change', MAX_MINUTES: '0', OUT_DIR: 'test/out-chg2' });
+check('今の席（8号車4A）より良い席が無ければ変更しない', !state.changed && /条件に合う座席がありませんでした/.test(r.stdout) && !state.bought, r);
+
+r = await run('change', { ...chg, MODE: 'change', TICKET: `${d10} 0706`, OUT_DIR: 'test/out-chg3' });
+check('変更するきっぷが無ければ止まる', /変更するきっぷが見つかりません/.test(r.stdout) && !state.changed, r);
 
 r = await run('purchase', { LOGIN_PW: 'wrong', OUT_DIR: 'test/out-badlogin' });
 check('ログイン失敗で停止', r.status === 1 && /ログインできませんでした/.test(r.stdout), r);

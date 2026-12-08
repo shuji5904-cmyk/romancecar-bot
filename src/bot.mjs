@@ -3,7 +3,7 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
 import cfg from './site.config.mjs';
-import { notify, readCommands } from './notify.mjs';
+import { notify, readCommands, publishData } from './notify.mjs';
 
 const env = process.env;
 const OUT = env.OUT_DIR || 'out';
@@ -18,7 +18,9 @@ const T = {
   timeTo: (env.TIME_TO || '2359').replace(/\D/g, '').padStart(4, '0'),
   adults: 1, // 1人分（おとな1名）だけを予約する
   children: 0,
-  mode: (env.MODE || 'dryrun').trim(), // purchase | dryrun | probe
+  mode: (env.MODE || 'dryrun').trim(), // purchase | dryrun | probe | tickets | change | change_dryrun | explore
+  windowSide: /^d$/i.test((env.WINDOW_SIDE || 'A').trim()) ? 'D' : 'A', // 窓側の A列/D列 どちらを優先するか
+  ticket: (env.TICKET || '').trim(), // 変更するきっぷ「YYYY-MM-DD HHMM」（乗車日と発車時刻）
   interval: Math.max(60, parseInt(env.INTERVAL_SEC || '180', 10)), // 通常時の間隔（秒）
   fastMin: parseInt(env.FAST_MIN_SEC || '5', 10), // 出発1時間前からの間隔（秒）
   fastMax: parseInt(env.FAST_MAX_SEC || '10', 10),
@@ -46,8 +48,13 @@ const m = parseDate(T.date) && [null, ...parseDate(T.date)];
 if (!m) fail(`乗車日を読み取れませんでした（例: 12/20）。受け取った値: "${T.date}"`);
 T.date = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
 if (!T.station || T.station === '新宿') fail('新宿以外の駅を指定してください');
-if (!['purchase', 'dryrun', 'probe', 'explore'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
+if (!['purchase', 'dryrun', 'probe', 'explore', 'tickets', 'change', 'change_dryrun'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
 const [Y, M, D] = [+m[1], +m[2], +m[3]];
+const IS_CHANGE = T.mode === 'change' || T.mode === 'change_dryrun';
+const IS_REAL = T.mode === 'purchase' || T.mode === 'change'; // 実際に購入・変更する
+const tk = T.ticket.match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):?(\d{2})$/);
+if (IS_CHANGE && !tk) fail(`変更するきっぷの指定が不正です: "${T.ticket}"（例: 2026-12-14 0838）`);
+const TICKET = tk ? { date: `${tk[1]}-${tk[2]}-${tk[3]}`, dep: `${tk[4]}:${tk[5]}` } : null;
 const FROM = T.direction === '新宿着' ? T.station : '新宿';
 const TO = T.direction === '新宿着' ? '新宿' : T.station;
 const toMin = (hhmm) => +hhmm.slice(0, 2) * 60 + +hhmm.slice(2);
@@ -58,7 +65,7 @@ const windowStart = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeFrom.slice(0, 2)}
 const fastFrom = windowStart.getTime() - T.fastLeadMin * 60 * 1000; // ここから高頻度チェック
 const turboFrom = windowStart.getTime() - T.turboLeadMin * 60 * 1000; // ここからさらに高頻度
 const windowEnd = new Date(`${Y}-${pad(M)}-${pad(D)}T${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)}:00+09:00`);
-const LABEL = `${M}/${D} ${FROM}→${TO} ${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}〜${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)} 大人${T.adults}${T.children ? ` 小児${T.children}` : ''}`;
+const LABEL = `${IS_CHANGE ? `変更(${TICKET.date.slice(5).replace('-', '/')} ${TICKET.dep}発のきっぷ) → ` : ''}${M}/${D} ${FROM}→${TO} ${T.timeFrom.slice(0, 2)}:${T.timeFrom.slice(2)}〜${T.timeTo.slice(0, 2)}:${T.timeTo.slice(2)} 大人${T.adults}${T.children ? ` 小児${T.children}` : ''}`;
 
 function fail(msg) {
   console.error(msg);
@@ -271,6 +278,7 @@ async function fillSearch(page) {
   for (const [key, idx, n, what] of [['adults', 0, T.adults, 'おとな'], ['children', 1, T.children, 'こども']]) {
     let loc = cfg.css[key] ? page.locator(cfg.css[key]).first() : null;
     if (!loc || !(await loc.count())) loc = nums[idx] ? page.locator('select').nth(nums[idx].i) : null;
+    if (loc && (await loc.isDisabled().catch(() => false))) continue; // 列車変更では人数は変えられない
     if (!loc) {
       if ((what === 'おとな' && n !== 1) || (what === 'こども' && n > 0)) throw new Error(`${what}の人数欄が見つかりません`);
       continue;
@@ -388,91 +396,173 @@ function verifyDetail(text) {
   return problems;
 }
 
-// 詳細画面で、空いている席種を選び、座席はおまかせ（シートマップ選択を外す）、「購入」を選ぶ
-const windowOnlyNow = () => Date.now() < turboFrom;
-async function prepareDetail(page, train) {
-  // 席種は一般席
-  const want = '一般席';
-  {
-    const tog = page.getByLabel(new RegExp(`^\\s*${want}\\s*$`)).first();
-    if ((await visible(tog)) && !(await tog.isChecked().catch(() => true))) await tog.check({ force: true }).catch(() => {});
-    else if (!(await visible(tog))) await page.getByText(new RegExp(`^\\s*${want}\\s*$`)).first().click().catch(() => {});
-    await settle(page);
-  }
-  // シートマップ選択を外して座席を自動で割り当てさせる
-  const map = page.getByLabel(cfg.text.seatMapCheckbox).first();
-  if ((await map.count()) && (await map.isChecked().catch(() => false))) {
-    await map.uncheck({ force: true }).catch(async () => {
-      await page.getByText(cfg.text.seatMapCheckbox).first().click().catch(() => {});
-    });
-    await settle(page);
-  }
-  // 窓側指定: 出発20分前までは「窓側が取れない場合予約しない」、20分前からは「窓側を優先」
-  const winRe = windowOnlyNow() ? cfg.text.windowOnly : cfg.text.windowPref;
-  const win = page.getByLabel(winRe).first();
-  if ((await win.count()) && !(await win.isChecked().catch(() => true))) {
-    await win.check({ force: true }).catch(async () => {
-      await page.getByText(winRe).first().click().catch(() => {});
-    });
-  }
-  if (!(await win.isChecked().catch(() => false))) throw new Error('窓側指定を選べませんでした');
-  // 購入／予約のみ → 購入
-  const buyTog = page.getByLabel(cfg.text.purchaseToggle).first();
-  if ((await buyTog.count()) && !(await buyTog.isChecked().catch(() => true))) await buyTog.check({ force: true }).catch(() => {});
+// ---------- 座席の選び方（シートマップ）----------
+// 号車の優先順。存在しない号車は飛ばす
+const CAR_ORDER = [5, 8, 9, 10, 4, 6, 7, 3, 2, 1];
+const COLS_WINDOW = T.windowSide === 'D' ? ['D', 'A'] : ['A', 'D'];
+const COLS_AISLE = T.windowSide === 'D' ? ['C', 'B'] : ['B', 'C'];
+function seatRank(car, col, cars) {
+  const ci = cars.indexOf(car);
+  const tier = COLS_WINDOW.includes(col) ? 0 : 1;
+  const colIdx = tier === 0 ? COLS_WINDOW.indexOf(col) : COLS_AISLE.indexOf(col);
+  return tier * 10000 + (ci < 0 ? 999 : ci) * 10 + colIdx;
 }
 
-async function book(page, train) {
+async function readCarSeats(page) {
+  return page.evaluate(() => {
+    const car = parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10);
+    const seats = [...document.querySelectorAll('input.seat_checkbox')]
+      .map((e) => {
+        const lab = e.nextElementSibling;
+        const m = (lab?.textContent || '').trim().match(/^(\d{1,2})([A-D])$/);
+        if (!m) return null;
+        const wheelchair = e.getAttribute('data-wheelchair') === 'true' || !!lab.querySelector('.icon-wc-seat');
+        return { id: e.id, row: +m[1], col: m[2], free: !e.disabled && !/disabled_seat/.test(e.className) && !wheelchair };
+      })
+      .filter(Boolean);
+    return { car, seats };
+  });
+}
+
+async function carsOnMap(page) {
+  return page.$$eval('label[for^="carriage-"]', (ls) => [...new Set(ls.map((l) => parseInt((l.getAttribute('for') || '').split('-')[1], 10)).filter((n) => n > 0))]);
+}
+
+async function showCar(page, n) {
+  const cur = parseInt((await page.locator('.seat_map_gousha_label').first().textContent().catch(() => '')) || '', 10);
+  if (cur === n) return true;
+  const lab = page.locator(`label[for^="carriage-${pad(n)}-"]`).filter({ visible: true }).first();
+  if (!(await lab.count())) return false;
+  await lab.click();
+  await page.waitForFunction((x) => parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10) === x, n, { timeout: 8000 });
+  return true;
+}
+
+// 規則: 1) A/D列の空き席を号車の優先順に探す 2) 無ければ B/C列を同じ号車順で（allowAisle のときだけ）
+// current を渡すと、それより良い席のときだけ選ぶ（同じ列車での席の変更用）
+async function pickSeat(page, { allowAisle, current = null }) {
+  const map = page.locator('#seatmap_choice_id');
+  if (!(await map.count())) return { error: 'シートマップの選択欄が見つかりません' };
+  if (!(await map.isChecked())) {
+    await map.check({ force: true });
+    await page.waitForSelector('.seat_map_gousha_label', { timeout: 10000 });
+  }
+  const exist = await carsOnMap(page);
+  const cars = [...CAR_ORDER.filter((c) => exist.includes(c)), ...exist.filter((c) => !CAR_ORDER.includes(c))];
+  const cache = {};
+  let best = null;
+  for (const car of cars) {
+    if (!(await showCar(page, car))) continue;
+    const { seats } = await readCarSeats(page);
+    cache[car] = seats;
+    for (const col of COLS_WINDOW) {
+      const st = seats.find((x) => x.free && x.col === col);
+      if (st) { best = { car, ...st }; break; }
+    }
+    if (best) break;
+  }
+  if (!best && allowAisle) {
+    for (const car of cars) {
+      for (const col of COLS_AISLE) {
+        const st = (cache[car] || []).find((x) => x.free && x.col === col);
+        if (st) { best = { car, ...st }; break; }
+      }
+      if (best) break;
+    }
+  }
+  if (!best) return { none: true };
+  best.rank = seatRank(best.car, best.col, cars);
+  if (current && best.rank >= seatRank(current.car, current.col, cars)) return { none: true, notBetter: true };
+  await showCar(page, best.car);
+  await page.locator(`label[for="${best.id}"]`).click();
+  if (!(await page.locator(`#${best.id}`).isChecked().catch(() => false))) {
+    await page.locator(`#${best.id}`).check({ force: true }).catch(() => {});
+  }
+  if (!(await page.locator(`#${best.id}`).isChecked().catch(() => false))) return { error: '座席を選べませんでした' };
+  best.label = `${best.car}号車 ${best.row}${best.col}席`;
+  return { seat: best };
+}
+
+const windowOnlyNow = () => Date.now() < turboFrom;
+// 詳細画面: 一般席・シートマップから座席を選ぶ・購入
+async function prepareDetail(page, train, current) {
+  const tog = page.getByLabel(/^\s*一般席\s*$/).first();
+  if ((await tog.count()) && !(await tog.isChecked().catch(() => true))) {
+    await tog.check({ force: true }).catch(() => {});
+    await settle(page);
+  }
+  const r = await pickSeat(page, { allowAisle: !windowOnlyNow(), current });
+  if (r.error) throw new Error(r.error);
+  if (r.none) return null;
+  const buyTog = page.getByLabel(cfg.text.purchaseToggle).first();
+  if ((await buyTog.count()) && !(await buyTog.isChecked().catch(() => true)) && !(await buyTog.isDisabled().catch(() => true))) await buyTog.check({ force: true }).catch(() => {});
+  return r.seat;
+}
+
+async function book(page, train, current = null) {
   const sel = page.locator(`[data-rcbot="${train.idx}"]`).first();
   await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
   await settle(page);
   let text = await bodyText(page);
   await dumpDom(page, '列車の詳細画面');
   if (cfg.text.seatGone.test(text) && !/座席種別/.test(text)) return 'gone';
+  // 変更モードでは、必ず「列車変更」の画面であることを確かめる（新規購入になってしまうのを防ぐ）
+  if (IS_CHANGE && !/列車変更/.test(text)) throw new Error('列車変更の画面ではありません。安全のため中止します');
+  if (!IS_CHANGE && /列車変更/.test(text)) throw new Error('新規購入のはずが列車変更の画面です。安全のため中止します');
 
   const problems = verifyDetail(text);
   const { fee, balance } = parsePoints(text);
   if (problems.length) {
     const shot = await snap(page, 'verify', true);
     if (T.mode === 'probe') return { probe: true, problems, fee, balance };
-    await notify('購入を中止しました', `詳細画面の${problems.join('・')}が指定と一致しません。\n${LABEL}`, { priority: 'high', tags: 'warning', file: shot });
+    await notify(`${IS_CHANGE ? '変更' : '購入'}を中止しました`, `詳細画面の${problems.join('・')}が指定と一致しません。\n${LABEL}`, { priority: 'high', tags: 'warning', file: shot });
     return 'verify-failed';
   }
-  if (fee != null && balance != null && fee > balance) {
+  if (!IS_CHANGE && fee != null && balance != null && fee > balance) {
     const shot = await snap(page, 'points', true);
     await notify('ポイント不足のため購入しません', `${LABEL}\n${train.text.slice(0, 60)}\n特急料金 ${fee} point / 残高 ${balance} point\nポイントをチャージしてから監視を開始し直してください。`, { priority: 'high', tags: 'warning', file: shot });
     return 'no-points';
   }
 
-  await prepareDetail(page, train);
-  await dumpDom(page, '席種と購入を選んだ後');
-  if (T.mode === 'probe') return { probe: true, problems, fee, balance };
+  const seat = await prepareDetail(page, train, current);
+  await dumpDom(page, '座席を選んだ後');
+  if (!seat) {
+    if (windowOnlyNow() && !IS_CHANGE) await windowFail(page, train);
+    else console.log('条件に合う座席がありませんでした');
+    return 'gone';
+  }
+  train.seat = seat.label;
+  if (T.mode === 'probe') return { probe: true, problems, fee, balance, seat: seat.label };
 
-  const buy = await findClickable(page, cfg.text.buyButton);
-  if (!buy) throw new Error('「購入」ボタンが見つかりません');
-  if (T.mode !== 'purchase') return { dry: true, shot: await snap(page, 'before-buy', true), fee, balance };
-  // 本番は記録用の画面写真を撮らずにすぐ購入する（写真は購入後に撮る）
+  const btnRe = IS_CHANGE ? cfg.text.changeButton : cfg.text.buyButton;
+  const btn = await findClickable(page, btnRe);
+  if (!btn) throw new Error(`「${IS_CHANGE ? '変更' : '購入'}」ボタンが見つかりません`);
+  if (!IS_REAL) return { dry: true, shot: await snap(page, 'before-buy', true), fee, balance };
+  // 本番は記録用の画面写真を撮らずにすぐ実行する（写真は後で撮る）
 
-  await clickAndSettle(page, buy);
-  // 確認画面やダイアログが出る場合に備える（ダイアログは自動で OK）
-  const windowOnly = windowOnlyNow();
+  await clickAndSettle(page, btn);
+  // 確認ダイアログ（購入実行／変更実行など）
   for (let step = 0; step < 4; step++) {
     text = await bodyText(page);
     if (cfg.text.done.test(text)) return 'booked';
-    const c = await findClickable(page, cfg.text.confirmButton); // 「購入実行」ダイアログ
+    const c = await findClickable(page, cfg.text.confirmButton);
     if (c) {
       await clickAndSettle(page, c);
       continue;
     }
     if (cfg.text.pointShort.test(text)) return 'no-points';
-    if (cfg.text.seatGone.test(text)) return windowOnly ? windowFail(page, train) : 'gone';
+    if (cfg.text.seatGone.test(text)) return 'gone';
     break;
   }
   text = await bodyText(page);
   if (cfg.text.done.test(text)) return 'booked';
-  // 窓側限定のときに窓側が取れなかった場合: 入力画面に戻されていれば購入されていないので監視を続ける
-  if (windowOnly && /座席種別/.test(text)) return windowFail(page, train);
+  // 座席選択の画面に戻されていれば、確定していないので監視を続ける
+  if (/座席種別/.test(text) && (await findClickable(page, btnRe))) {
+    console.log('座席を確保できませんでした（先に取られた可能性）。監視を続けます');
+    return 'gone';
+  }
   const s2 = await snap(page, 'after-buy', true);
-  await notify('購入結果を確認してください', `${LABEL}\n購入ボタンは押しましたが、完了画面を確認できませんでした。予約一覧を見てください。`, { priority: 'urgent', tags: 'warning', file: s2, click: cfg.startUrl });
+  await notify(`${IS_CHANGE ? '変更' : '購入'}結果を確認してください`, `${LABEL}\nボタンは押しましたが、完了画面を確認できませんでした。予約一覧を見てください。`, { priority: 'urgent', tags: 'warning', file: s2, click: cfg.startUrl });
   return 'unknown';
 }
 
@@ -484,7 +574,7 @@ async function windowFail(page, train) {
       const s1 = await snap(page, 'window-fail', true);
       await notify('窓側が取れず見送りました', `${LABEL}
 ${train.text.slice(0, 60)}
-空きはありますが窓側ではありませんでした。出発${T.turboLeadMin}分前からは通路側でも購入します。`, { tags: 'information_source', file: s1 });
+空きはありますが窓側（A・D列）ではありませんでした。出発${T.turboLeadMin}分前からは通路側（B・C列）でも購入します。`, { tags: 'information_source', file: s1 });
     }
     return 'gone';
   }
@@ -493,6 +583,7 @@ ${train.text.slice(0, 60)}
 // ---------- 1回分のチェック ----------
 let searchUrl = null; // 一度開いた検索画面のURL。2回目以降はトップを経由せず直接開いて時間を短縮する
 async function attempt(page) {
+  if (IS_CHANGE) return attemptChange(page);
   let ready = false;
   if (searchUrl) {
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
@@ -534,14 +625,114 @@ async function attempt(page) {
     return 'probe';
   }
 
+  return tryCandidates(page, trains, null);
+}
+
+// 時間帯内で一般席が空いている列車を早い順に、条件に合う座席が取れるまで試す（最大3本）
+async function tryCandidates(page, trains, current) {
   const hits = trains.filter((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO && trainAvailable(t)).sort((a, b) => a.dep - b.dep);
-  if (!hits.length) return { result: 'none' };
-  const row = hits[0];
-  console.log(`空席を発見: ${row.text}`);
-  const r = await book(page, row);
-  if (r && r.dry) return { result: 'dryrun', row };
-  if (r === 'gone') return { result: 'none' };
-  return { result: r, row };
+  for (let i = 0; i < Math.min(3, hits.length); i++) {
+    let row = hits[i];
+    if (i > 0) {
+      // 結果一覧に戻って、同じ列車をもう一度探す
+      await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await settle(page);
+      const again = (await readTrains(page)).find((t) => t.dep === row.dep && t.text === row.text);
+      if (!again) break;
+      row = again;
+    }
+    const same = current && current.dep === row.dep;
+    console.log(`空席を発見: ${row.text}${same ? '（今のきっぷと同じ列車）' : ''}`);
+    const r = await book(page, row, same ? current : null);
+    if (r && r.dry) return { result: 'dryrun', row };
+    if (r === 'gone') continue;
+    return { result: r, row };
+  }
+  return { result: 'none' };
+}
+
+// ---------- 購入済みきっぷ ----------
+const LIST_URL = () => new URL('reservationList/', cfg.startUrl).toString();
+function yearFor(mo, d) {
+  const jst = new Date(Date.now() + 9 * 3600e3);
+  let y = jst.getUTCFullYear();
+  if (Date.UTC(y, mo - 1, d) < Date.UTC(y, jst.getUTCMonth(), jst.getUTCDate()) - 60 * 86400e3) y++;
+  return y;
+}
+async function readTickets(page) {
+  await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await settle(page);
+  if (await visible(page.locator('input[type=password]').first())) {
+    await ensureLoggedIn(page);
+    await page.goto(LIST_URL(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await settle(page);
+  }
+  const raw = [];
+  for (let p = 0; p < 10; p++) {
+    raw.push(...(await page.$$eval('.accordion-item', (its) => its.map((it) => {
+      const kv = {};
+      for (const dt of it.querySelectorAll('dt')) kv[dt.textContent.trim()] = (dt.nextElementSibling?.innerText || '').replace(/\s+/g, ' ').trim();
+      const a = (re) => [...it.querySelectorAll('a')].find((x) => re.test(x.innerText || ''))?.getAttribute('href') || '';
+      return { kv, chg: a(/変更/), ref: a(/払戻/) };
+    }))));
+    const next = page.locator('a:not(.disabled)').filter({ hasText: /次頁/ }).first();
+    if (!(await next.count())) break;
+    await clickAndSettle(page, next);
+  }
+  return raw.map(({ kv, chg }) => {
+    const dm = (kv['乗車日'] || '').match(/(\d{1,2})月(\d{1,2})日/);
+    const tm = (kv['時間'] || '').match(/(\d{1,2}):(\d{2})\s*([^\d\s:]+)\s*[→⇒➞➔>]?\s*(\d{1,2}):(\d{2})\s*([^\d\s:]+)/);
+    const sm = (kv['座席'] || '').match(/(\d{1,2})号車\s*(\d{1,2})([A-D])席/);
+    const date = dm ? `${yearFor(+dm[1], +dm[2])}-${pad(dm[1])}-${pad(dm[2])}` : '';
+    return {
+      date, dep: tm ? `${pad(tm[1])}:${tm[2]}` : '', from: tm?.[3] || '', arr: tm ? `${pad(tm[4])}:${tm[5]}` : '', to: tm?.[6] || '',
+      train: (kv['列車名'] || '').replace(/\s+/g, ''), status: kv['購入履歴'] || '', seatType: kv['座席種別'] || '', seat: kv['座席'] || '',
+      car: sm ? +sm[1] : null, col: sm ? sm[3] : null, price: kv['購入額'] || '', changeUrl: chg,
+    };
+  });
+}
+
+async function publishTickets(tickets) {
+  const jst = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const upcoming = tickets.filter((t) => t.date >= jst);
+  const compact = upcoming.map((t) => ({ d: t.date, dep: t.dep, arr: t.arr, f: t.from, t: t.to, tr: t.train, st: t.status, s: t.seat.replace(/\s*大人.*$/, ''), ty: t.seatType, c: !!t.changeUrl }));
+  await publishData('tickets', JSON.stringify({ at: Date.now(), list: compact }));
+  const lines = upcoming.map((t) => `${t.date.slice(5).replace('-', '/')} ${t.dep} ${t.from}→${t.to} ${t.train} ${t.seat.replace(/\s*大人.*$/, '')}（${t.status}）`);
+  return lines;
+}
+
+// ---------- 変更 ----------
+let changeTarget = null; // { url, dep, car, col }
+async function findTicketToChange(page) {
+  const tickets = await readTickets(page);
+  const t = tickets.find((x) => x.date === TICKET.date && x.dep === TICKET.dep && x.changeUrl);
+  if (!t) return null;
+  return { url: new URL(t.changeUrl, cfg.startUrl).toString(), dep: toMin(t.dep.replace(':', '')), car: t.car, col: t.col, seat: t.seat, train: t.train };
+}
+
+async function attemptChange(page) {
+  let ready = false;
+  if (changeTarget) {
+    await page.goto(changeTarget.url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+    await settle(page);
+    ready = /列車変更/.test(await bodyText(page)) && (await visible(page.locator('#s_eki_cod').first()));
+  }
+  if (!ready) {
+    await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await settle(page);
+    await ensureLoggedIn(page);
+    changeTarget = await findTicketToChange(page);
+    if (!changeTarget) return { result: 'ticket-missing' };
+    await page.goto(changeTarget.url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await settle(page);
+    if (!/列車変更/.test(await bodyText(page))) throw new Error('列車変更の入力画面が開けませんでした');
+  }
+  await fillSearch(page);
+  const submit = await findClickable(page, cfg.text.searchSubmit);
+  if (!submit) throw new Error('「空席照会」ボタンが見つかりません');
+  await clickAndSettle(page, submit);
+  const trains = await searchAll(page);
+  return tryCandidates(page, trains, changeTarget);
 }
 
 
@@ -653,6 +844,7 @@ async function relaunch() {
         date: T.date, direction: T.direction, station: T.station,
         time_from: T.timeFrom, time_to: T.timeTo,
         mode: T.mode, interval: String(T.interval), generation: String(T.generation + 1),
+        window_side: T.windowSide, ticket: T.ticket,
       },
     }),
   });
@@ -666,6 +858,22 @@ const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/To
 context.setDefaultTimeout(15000);
 const page = await context.newPage();
 page.on('dialog', (d) => d.accept().catch(() => {}));
+if (T.mode === 'tickets') {
+  let code = 0;
+  try {
+    await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
+    await settle(page);
+    await ensureLoggedIn(page);
+    const lines = await publishTickets(await readTickets(page));
+    await notify('購入済みのきっぷ', lines.length ? lines.join('\n') : '今日以降のきっぷはありません。', { tags: 'ticket' });
+  } catch (e) {
+    code = 1;
+    const shot = await snap(page, 'tickets-error', true);
+    await notify('きっぷ一覧を読めませんでした', e.message, { priority: 'high', tags: 'warning', file: shot });
+  }
+  await browser.close();
+  process.exit(code);
+}
 if (T.mode === 'explore') {
   try { await explore(page); } catch (e) { console.log('調査エラー: ' + e.message); }
   await browser.close();
@@ -681,7 +889,8 @@ let tries = 0;
 let exitCode = 0;
 
 if (T.generation === 1 && T.mode !== 'probe') {
-  await notify('監視を開始しました', `${LABEL}\nモード: ${T.mode === 'purchase' ? '自動購入' : '購入直前まで（テスト）'} / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒、${T.turboLeadMin}分前から${T.turboMin}〜${T.turboMax}秒ごと`, { tags: 'eyes' });
+  const modeName = { purchase: '自動購入', dryrun: '購入直前まで（テスト）', change: '自動変更', change_dryrun: '変更直前まで（テスト）' }[T.mode];
+  await notify(IS_CHANGE ? '変更の監視を開始しました' : '監視を開始しました', `${LABEL}\nモード: ${modeName} / 窓側は${T.windowSide}列優先 / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒、${T.turboLeadMin}分前から${T.turboMin}〜${T.turboMax}秒ごと`, { tags: 'eyes' });
 }
 
 try {
@@ -702,12 +911,17 @@ try {
       if (r === 'probe') break;
       if (r.result === 'booked') {
         const shot = await snap(page, 'booked', true);
-        await notify('予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n乗車前にマイページで内容を確認してください。`, { priority: 'urgent', tags: 'tada', file: shot, click: cfg.startUrl });
+        await notify(IS_CHANGE ? '変更が完了しました' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', file: shot, click: cfg.startUrl });
+        await publishTickets(await readTickets(page)).catch(() => {});
         break;
       }
       if (r.result === 'dryrun') {
         const shot = await snap(page, 'dryrun', true);
-        await notify('テスト成功：購入ボタンの直前まで進みました', `${LABEL}\n${r.row.text.slice(0, 80)}\n本番は mode を purchase にして開始してください。`, { priority: 'high', tags: 'white_check_mark', file: shot });
+        await notify(`テスト成功：${IS_CHANGE ? '変更' : '購入'}ボタンの直前まで進みました`, `${LABEL}\n${r.row.text.slice(0, 80)}\n選んだ座席: ${r.row.seat || '-'}\n本番は「${IS_CHANGE ? '自動変更' : '自動購入'}」で開始してください。`, { priority: 'high', tags: 'white_check_mark', file: shot });
+        break;
+      }
+      if (r.result === 'ticket-missing') {
+        await notify('変更するきっぷが見つかりません', `${LABEL}\n予約一覧に、変更できる状態のきっぷがありませんでした（変更済み・払戻済み・変更期限切れの可能性）。`, { priority: 'high', tags: 'warning' });
         break;
       }
       if (r.result === 'verify-failed' || r.result === 'unknown') {

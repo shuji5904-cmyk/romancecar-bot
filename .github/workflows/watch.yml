@@ -1,5 +1,5 @@
 name: ロマンスカー監視
-run-name: "${{ inputs.date }} ${{ inputs.direction == '新宿着' && format('{0}→新宿', inputs.station) || format('新宿→{0}', inputs.station) }} ${{ inputs.time_from }}-${{ inputs.time_to }} ${{ inputs.mode }}"
+run-name: "${{ inputs.mode == 'tickets' && 'きっぷ一覧の更新' || '' }}${{ inputs.mode != 'tickets' && inputs.date || '' }} ${{ inputs.mode != 'tickets' && format(' {0} {1}-{2} {3}', inputs.direction == '新宿着' && format('{0}→新宿', inputs.station) || format('新宿→{0}', inputs.station), inputs.time_from, inputs.time_to, inputs.mode) || '' }}"
 
 on:
   workflow_dispatch:
@@ -29,12 +29,21 @@ on:
       mode:
         description: 'purchase=自動購入 / dryrun=購入直前で止める / probe=1回だけ照会'
         type: choice
-        options: [purchase, dryrun, probe, explore]
+        options: [purchase, dryrun, probe, tickets, change, change_dryrun, explore]
         default: dryrun
       interval:
         description: '通常時のチェック間隔（秒・60以上）。出発1時間前からは5〜10秒ごと'
         type: string
         default: '180'
+      window_side:
+        description: '窓側の優先（A列 / D列）'
+        type: choice
+        options: [A, D]
+        default: A
+      ticket:
+        description: '変更するきっぷ（乗車日と発車時刻。例 2026-12-14 0838）'
+        type: string
+        default: ''
       generation:
         description: '内部用（触らない）'
         type: string
@@ -70,6 +79,8 @@ jobs:
           MODE: ${{ inputs.mode }}
           INTERVAL_SEC: ${{ inputs.interval }}
           GENERATION: ${{ inputs.generation }}
+          WINDOW_SIDE: ${{ inputs.window_side }}
+          TICKET: ${{ inputs.ticket }}
           START_URL: ${{ vars.START_URL }}
           LOGIN_ID: ${{ secrets.LOGIN_ID }}
           LOGIN_PW: ${{ secrets.LOGIN_PW }}
