@@ -440,7 +440,13 @@ async function showCar(page, n) {
 
 // 規則: 1) A/D列の空き席を号車の優先順に探す 2) 無ければ B/C列を同じ号車順で（allowAisle のときだけ）
 // current を渡すと、それより良い席のときだけ選ぶ（同じ列車での席の変更用）
-async function pickSeat(page, { allowAisle, current = null }) {
+async function pickSeat(page, opts) {
+  const t0 = Date.now();
+  const r = await pickSeatInner(page, opts);
+  console.log(`座席選び: ${Date.now() - t0}ms（号車を${r.scanned ?? '?'}両確認）`);
+  return r;
+}
+async function pickSeatInner(page, { allowAisle, current = null }) {
   const map = page.locator('#seatmap_choice_id');
   if (!(await map.count())) return { error: 'シートマップの選択欄が見つかりません' };
   if (!(await map.isChecked())) {
@@ -470,9 +476,10 @@ async function pickSeat(page, { allowAisle, current = null }) {
       if (best) break;
     }
   }
-  if (!best) return { none: true };
+  const scanned = Object.keys(cache).length;
+  if (!best) return { none: true, scanned };
   best.rank = seatRank(best.car, best.col, cars);
-  if (current && best.rank >= seatRank(current.car, current.col, cars)) return { none: true, notBetter: true };
+  if (current && best.rank >= seatRank(current.car, current.col, cars)) return { none: true, notBetter: true, scanned };
   await showCar(page, best.car);
   await page.locator(`label[for="${best.id}"]`).click();
   if (!(await page.locator(`#${best.id}`).isChecked().catch(() => false))) {
@@ -480,7 +487,7 @@ async function pickSeat(page, { allowAisle, current = null }) {
   }
   if (!(await page.locator(`#${best.id}`).isChecked().catch(() => false))) return { error: '座席を選べませんでした' };
   best.label = `${best.car}号車 ${best.row}${best.col}席`;
-  return { seat: best };
+  return { seat: best, scanned };
 }
 
 const windowOnlyNow = () => Date.now() < turboFrom;
@@ -500,9 +507,11 @@ async function prepareDetail(page, train, current) {
 }
 
 async function book(page, train, current = null) {
+  const tb = Date.now();
   const sel = page.locator(`[data-rcbot="${train.idx}"]`).first();
   await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
   await settle(page);
+  console.log(`詳細画面を開く: ${Date.now() - tb}ms`);
   let text = await bodyText(page);
   await dumpDom(page, '列車の詳細画面');
   if (cfg.text.seatGone.test(text) && !/座席種別/.test(text)) return 'gone';
