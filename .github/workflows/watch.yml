@@ -29,7 +29,7 @@ on:
       mode:
         description: 'purchase=自動購入 / dryrun=購入直前で止める / probe=1回だけ照会'
         type: choice
-        options: [purchase, dryrun, probe]
+        options: [purchase, dryrun, probe, explore]
         default: dryrun
       interval:
         description: '通常時のチェック間隔（秒・60以上）。出発1時間前からは5〜10秒ごと'

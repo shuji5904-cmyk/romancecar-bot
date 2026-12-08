@@ -46,7 +46,7 @@ const m = parseDate(T.date) && [null, ...parseDate(T.date)];
 if (!m) fail(`乗車日を読み取れませんでした（例: 12/20）。受け取った値: "${T.date}"`);
 T.date = `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
 if (!T.station || T.station === '新宿') fail('新宿以外の駅を指定してください');
-if (!['purchase', 'dryrun', 'probe'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
+if (!['purchase', 'dryrun', 'probe', 'explore'].includes(T.mode)) fail(`mode が不正です: ${T.mode}`);
 const [Y, M, D] = [+m[1], +m[2], +m[3]];
 const FROM = T.direction === '新宿着' ? T.station : '新宿';
 const TO = T.direction === '新宿着' ? '新宿' : T.station;
@@ -544,6 +544,81 @@ async function attempt(page) {
   return { result: r, row };
 }
 
+
+// ---------- 画面構造の調査（読み取りのみ。個人情報になりうる文字は伏せて記録する）----------
+const SAFE_TEXT = /^(\d{1,2}[A-D]|\d{1,2}|[◀▶◁▷]?\s*(新宿|秦野|小田原|箱根湯本|相模大野)\s*[◀▶◁▷]?|.*号車.*|変更|変更する|変更実行|購入|購入実行|払戻|空席照会|予約一覧|選\s*択|前頁|次頁|戻る|一般席|後展望席|前展望席|シートマップ.*|窓側.*|通路側.*|指定しない|キャンセル|乗降口|進行方向|新宿方面|.*方面|座席.*|号車|購入履歴|購入済|乗車日|列車名|時間|人数|座席種別|購入額|予約リストは以上です。)$/;
+async function maskedHtml(page, finder, label, max = 7000) {
+  const html = await page.evaluate(([src, safe]) => {
+    const el = new Function('return (' + src + ')')()();
+    if (!el) return '(見つかりません)';
+    const c = el.cloneNode(true);
+    const re = new RegExp(safe);
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    while (w.nextNode()) {
+      const t = w.currentNode.textContent.replace(/\s+/g, ' ').trim();
+      if (t && !re.test(t)) w.currentNode.textContent = '…';
+    }
+    for (const e of c.querySelectorAll('*')) {
+      for (const a of [...e.attributes]) {
+        if (/^(href|value|onclick|data-.*|id|name|for|action)$/.test(a.name) && /[A-Za-z0-9_\-]{20,}/.test(a.value)) e.setAttribute(a.name, '…');
+      }
+    }
+    return c.outerHTML.replace(/\s+/g, ' ');
+  }, [finder.toString(), SAFE_TEXT.source]).catch((e) => `失敗: ${e.message}`);
+  console.log(`\n===== HTML(伏せ字): ${label} (${page.url().replace(/[?#].*/, '')}) =====\n${html.slice(0, max)}\n`);
+}
+
+async function explore(page) {
+  await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
+  await settle(page);
+  await ensureLoggedIn(page);
+  // 1) 新規予約の詳細画面でシートマップを開く
+  await openSearch(page);
+  await fillSearch(page);
+  await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
+  const trains = await searchAll(page);
+  const t = trains.find((x) => trainAvailable(x));
+  if (t) {
+    const sel = page.locator(`[data-rcbot="${t.idx}"]`).first();
+    await sel.click().catch(() => sel.evaluate((e) => e.click()));
+    await settle(page);
+    const map = page.getByLabel(cfg.text.seatMapCheckbox).first();
+    if (!(await map.isChecked().catch(() => true))) await map.check({ force: true }).catch(() => {});
+    await settle(page);
+    await maskedHtml(page, () => { let e = [...document.querySelectorAll('*')].find((x) => x.childElementCount === 0 && /進行方向/.test(x.textContent)); for (let i = 0; i < 4 && e && e.parentElement; i++) e = e.parentElement; return e; }, 'シートマップ周辺', 9000);
+    await maskedHtml(page, () => { let e = [...document.querySelectorAll('*')].find((x) => x.childElementCount === 0 && /^\s*号車\s*$/.test(x.textContent)); for (let i = 0; i < 2 && e && e.parentElement; i++) e = e.parentElement; return e; }, '号車ボタン周辺', 4000);
+    const car5 = page.getByRole('button', { name: /^\s*5\s*$/ }).or(page.getByRole('link', { name: /^\s*5\s*$/ })).first();
+    if (await visible(car5)) {
+      await car5.click();
+      await settle(page);
+      await maskedHtml(page, () => { let e = [...document.querySelectorAll('*')].find((x) => x.childElementCount === 0 && /進行方向/.test(x.textContent)); for (let i = 0; i < 4 && e && e.parentElement; i++) e = e.parentElement; return e; }, '5号車を押した後', 3000);
+    }
+  }
+  // 2) 予約一覧
+  const list = await findClickable(page, /予約一覧/);
+  if (list) await clickAndSettle(page, list);
+  await maskedHtml(page, () => { let e = [...document.querySelectorAll('th, td, div, span')].find((x) => x.childElementCount === 0 && /購入履歴/.test(x.textContent)); for (let i = 0; i < 6 && e && e.parentElement; i++) e = e.parentElement; return e; }, '予約一覧（1件目周辺）', 9000);
+  // 3) 変更ボタンを押した先（入力画面まで。確定はしない）
+  const chg = await findClickable(page, /^\s*変更\s*$/);
+  if (chg) {
+    await clickAndSettle(page, chg);
+    await dumpDomMasked(page, '列車変更 入力');
+  }
+}
+
+async function dumpDomMasked(page, label) {
+  const info = await page.evaluate((safe) => {
+    const re = new RegExp(safe);
+    return [...document.querySelectorAll('input, select, button, a, label')].map((e) => {
+      const t = (e.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      const cls = typeof e.className === 'string' ? e.className.slice(0, 40) : '';
+      const v = String(e.value || '');
+      return `<${e.tagName.toLowerCase()} type=${e.getAttribute('type') || ''} id=${(e.id || '').slice(0, 30)} name=${e.name || ''} class=${cls}${e.disabled ? ' disabled' : ''}${e.checked ? ' checked' : ''}${/^[\d/:-]{4,10}$/.test(v) ? ' val=' + v : ''}> ${re.test(t) ? t : t ? '…' : ''}`;
+    }).filter((l) => !/^<a .*dropdown/.test(l)).slice(0, 120).join('\n');
+  }, SAFE_TEXT.source).catch((e) => e.message);
+  console.log(`\n===== 画面構造(伏せ字): ${label} (${page.url().replace(/[?#].*/, '')}) =====\n${info}\n`);
+}
+
 // ---------- 自分自身を再起動（GitHub Actions の6時間制限対策）----------
 async function relaunch() {
   const repo = env.GITHUB_REPOSITORY;
@@ -571,6 +646,11 @@ const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/To
 context.setDefaultTimeout(15000);
 const page = await context.newPage();
 page.on('dialog', (d) => d.accept().catch(() => {}));
+if (T.mode === 'explore') {
+  try { await explore(page); } catch (e) { console.log('調査エラー: ' + e.message); }
+  await browser.close();
+  process.exit(0);
+}
 
 const startedAt = Date.now();
 const startedSec = Math.floor(startedAt / 1000);
