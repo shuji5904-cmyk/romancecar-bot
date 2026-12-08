@@ -14,6 +14,8 @@ const timetable = [
   ['さがみ90号 (GSE)', '08:44', '09:45', { 一般席: 'x', '前展望席 (0席)': 'x', '後展望席 (11席)': 'o' }, 7, () => true],
   // 窓側（A/D）は全部埋まり、9号車の B/C だけ空き
   ['さがみ92号 (EXE10)', '09:51', '10:48', { 一般席: 'o' }, 10, (car, row, col) => !(car === 9 && (col === 'B' || col === 'C'))],
+  // 5号車の 3A と 8号車の 6A だけ空き → 新宿着（5号車が先）なら 5号車3A、新宿発（8号車が先）なら 8号車6A
+  ['はこね20号 (EXE10)', '08:20', '09:20', { 一般席: 'o' }, 10, (car, row, col) => !((car === 5 && row === 3 && col === 'A') || (car === 8 && row === 6 && col === 'A'))],
 ];
 
 function seatMapScript(trainId) {
@@ -128,7 +130,8 @@ export function start(port = 0) {
       const [h, mi] = q.get('time').split(':').map(Number);
       const from = stations[q.get('f')], to = stations[q.get('t')];
       const off = +(q.get('off') || 0);
-      const list = timetable.filter((t) => +t[1].slice(0, 2) * 60 + +t[1].slice(3) >= h * 60 + mi - 30).slice(off, off + 3);
+      const mins = (t) => +t[1].slice(0, 2) * 60 + +t[1].slice(3);
+      const list = timetable.filter((t) => mins(t) >= h * 60 + mi - 30).sort((a, b) => mins(a) - mins(b)).slice(off, off + 3);
       const cards = list.map((t) => {
         const id = timetable.indexOf(t);
         const seats = Object.entries(t[3]).map(([k, v]) => {

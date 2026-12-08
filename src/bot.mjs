@@ -398,7 +398,8 @@ function verifyDetail(text) {
 
 // ---------- 座席の選び方（シートマップ）----------
 // 号車の優先順。存在しない号車は飛ばす
-const CAR_ORDER = [5, 8, 9, 10, 4, 6, 7, 3, 2, 1];
+// 新宿着（→新宿へ）と新宿発（新宿から→）で優先順を変える
+const CAR_ORDER = T.direction === '新宿発' ? [8, 9, 10, 7, 5, 6, 4, 3, 2, 1] : [5, 8, 9, 10, 4, 6, 7, 3, 2, 1];
 const COLS_WINDOW = T.windowSide === 'D' ? ['D', 'A'] : ['A', 'D'];
 const COLS_AISLE = T.windowSide === 'D' ? ['C', 'B'] : ['B', 'C'];
 

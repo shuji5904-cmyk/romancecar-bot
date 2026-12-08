@@ -49,6 +49,13 @@ b = new URLSearchParams(state.bought || '');
 check('purchase（D列優先なら 8号車2D）', r.status === 0 && b.get('seat') === '802D', r);
 
 state.bought = null;
+r = await run('purchase', { TIME_FROM: '0815', TIME_TO: '0825', OUT_DIR: 'test/out-dir1' });
+check('新宿着は 5号車が先（5号車3A）', new URLSearchParams(state.bought || '').get('seat') === '503A', r);
+state.bought = null;
+r = await run('purchase', { TIME_FROM: '0815', TIME_TO: '0825', DIRECTION: '新宿発', OUT_DIR: 'test/out-dir2' });
+check('新宿発は 8号車が先（8号車6A）', new URLSearchParams(state.bought || '').get('seat') === '806A', r);
+
+state.bought = null;
 r = await run('purchase', { TIME_FROM: '0840', TIME_TO: '0850', MAX_MINUTES: '0', OUT_DIR: 'test/out-tenbo' });
 check('一般席が満席なら（展望席が空いていても）買わない', !state.bought && /空席なし/.test(r.stdout), r);
 

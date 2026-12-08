@@ -91,7 +91,7 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
           <input type="radio" name="side" id="s1" value="A" checked><label for="s1">A列</label>
           <input type="radio" name="side" id="s2" value="D"><label for="s2">D列</label>
         </div>
-        <p class="hint">号車は 5→8→9→10→4→6→7→3→2→1 の順で探します。出発20分前までは窓側（A・D列）だけ、20分前からは通路側（B・C列）も買います。</p>
+        <p class="hint" id="carHint">号車は 5→8→9→10→4→6→7→3→2→1 の順で探します。出発20分前までは窓側（A・D列）だけ、20分前からは通路側（B・C列）も買います。</p>
       </div>
       <div class="card">
         <h2>モード</h2>
@@ -174,7 +174,12 @@ $('token').value = store.get('token', '');
 $('topic').value = store.get('topic', '');
 if (!$('token').value || !$('topic').value) $('setBox').open = true;
 
-const updLabel = () => { $('stLabel').textContent = document.querySelector('input[name=dir]:checked').value === '新宿着' ? '乗る駅' : '降りる駅'; };
+const CAR_HINT = { 新宿着: '5→8→9→10→4→6→7→3→2→1', 新宿発: '8→9→10→7→5→6→4→3→2→1' };
+const updLabel = () => {
+  const d = document.querySelector('input[name=dir]:checked').value;
+  $('stLabel').textContent = d === '新宿着' ? '乗る駅' : '降りる駅';
+  $('carHint').textContent = `号車は ${CAR_HINT[d]} の順で探します。出発20分前までは窓側（A・D列）だけ、20分前からは通路側（B・C列）も買います。`;
+};
 document.querySelectorAll('input[name=dir]').forEach((r) => r.addEventListener('change', updLabel));
 updLabel();
 $('token').addEventListener('change', () => { store.set('token', $('token').value.trim()); loadRuns(); });
