@@ -40,6 +40,10 @@ async function runMulti() {
   for (const d of dates) {
     const md = d.slice(5).replace('-', '/').replace(/^0/, '').replace('/0', '/');
     if (stopReason) { lines.push(`${md} － ${stopReason}のため見送り`); continue; }
+    // 照会できるのは1か月先まで（それより先の日はまだ発売前）
+    const jst = new Date(Date.now() + 9 * 3600e3);
+    const limit = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() + 1, jst.getUTCDate())).toISOString().slice(0, 10);
+    if (d > limit) { lines.push(`${md} × まだ発売前（1か月先まで）`); continue; }
     const r = await runOne({ MODE: mode, TARGET_DATE: d, ONESHOT: '1', OUT_DIR: `${OUT}/${d}` });
     const dep = ((r.train || '').match(/(\d{1,2}:\d{2})/) || [])[1] || '';
     const train = (r.train || '').replace(/^列車名/, '').replace(/\s*(時刻)?\s*\d{1,2}:\d{2}.*$/, '').trim();
