@@ -578,6 +578,7 @@ async function explore(page) {
   await fillSearch(page);
   await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
   const trains = await searchAll(page);
+  console.log(`列車 ${trains.length}件 / 空きあり ${trains.filter((x) => trainAvailable(x)).length}件`);
   const t = trains.find((x) => trainAvailable(x));
   if (t) {
     const sel = page.locator(`[data-rcbot="${t.idx}"]`).first();
@@ -585,19 +586,44 @@ async function explore(page) {
     await settle(page);
     await page.locator('#seatmap_choice_id').check({ force: true }).catch(() => {});
     await settle(page);
-    await sleep(1500);
-    await maskedHtml(page, () => document.querySelector('#seatmap_choice_id').closest('form'), 'シートマップ（号車ボタン以降）', 14000, 'gousha_sitei_top');
-    const car = page.locator('label[for=gousha_sitei_top]').locator('xpath=../..').getByText(/^\s*5\s*$/).first();
-    if (await visible(car)) {
-      await car.click();
-      await settle(page);
-      await sleep(1000);
-      await maskedHtml(page, () => document.querySelector('#seatmap_choice_id').closest('form'), '5号車を押した後', 5000, 'gousha_sitei_top');
-    } else console.log('5号車ボタンが見つかりません');
+    const cars = await page.locator('label[for^="carriage-"]').count();
+    console.log(`号車ボタン ${cars}個`);
+    for (let i = 0; i < cars; i++) {
+      const lab = page.locator('label[for^="carriage-"]').nth(i);
+      if (!(await visible(lab))) continue;
+      await lab.click().catch(() => {});
+      await sleep(1200);
+      const st = await page.evaluate(() => {
+        const ins = [...document.querySelectorAll('input.seat_checkbox')].filter((e) => e.offsetParent !== null || e.closest('.seat')?.offsetParent !== null);
+        const cls = new Set();
+        let dis = 0, chk = 0;
+        let sampleDis = '';
+        for (const e of ins) {
+          if (e.disabled) { dis++; if (!sampleDis) sampleDis = e.closest('td').outerHTML.replace(/\s+/g, ' ').slice(0, 400); }
+          if (e.checked) chk++;
+          cls.add('in:' + e.className + '|lb:' + (e.nextElementSibling?.className || '') + '|dv:' + (e.parentElement?.className || '') + '|td:' + (e.closest('td')?.className || '') + (e.disabled ? '|disabled' : ''));
+        }
+        const label = document.querySelector('.seat_map_gousha_label')?.textContent.trim();
+        const vals = ins.slice(0, 2).map((e) => e.value + '/' + (e.nextElementSibling?.textContent.trim() || ''));
+        return { label, total: ins.length, dis, chk, cls: [...cls], vals, sampleDis };
+      });
+      console.log(JSON.stringify(st));
+    }
   }
   const list = await findClickable(page, /予約一覧/);
   if (list) await clickAndSettle(page, list);
-  await maskedHtml(page, () => document.querySelector('main') || document.body, '予約一覧', 12000, '購入履歴');
+  const info = await page.evaluate(() => {
+    const items = [...document.querySelectorAll('.accordion-item')];
+    return {
+      items: items.length,
+      each: items.slice(0, 12).map((it) => {
+        const btns = [...it.querySelectorAll('a, button')].map((b) => `${b.tagName}:${(b.innerText || '').trim().slice(0, 6)}:${(b.getAttribute('href') || '').replace(/\d/g, '9')}:${(b.getAttribute('onclick') || '').replace(/\d/g, '9').slice(0, 60)}`).filter((x) => !/^BUTTON::/.test(x));
+        return btns;
+      }),
+      pager: [...document.querySelectorAll('a, button')].filter((b) => /頁/.test(b.innerText || '')).map((b) => `${b.tagName}:${b.innerText.trim()}:${b.className}:${(b.getAttribute('href') || '').replace(/\d/g, '9')}`),
+    };
+  });
+  console.log(JSON.stringify(info, null, 1));
 }
 
 async function dumpDomMasked(page, label) {
