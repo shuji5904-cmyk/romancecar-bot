@@ -115,6 +115,16 @@ state.changed = null;
 r = await run('change', { ...chg, MODE: 'change', MAX_MINUTES: '0', OUT_DIR: 'test/out-chg2' });
 check('今の席（8号車4A）より良い席が無ければ変更しない', !state.changed && /条件に合う座席がありませんでした/.test(r.stdout) && !state.bought, r);
 
+// 出発時刻から30分の範囲に今の列車が入っているときは、別の列車でも今より良い席のときだけ変更する
+state.tickets = [{ date: d10, id: 1, f: 5, t: 0, car: 5, seat: '4A' }];
+state.changed = null;
+r = await run('change', { ...chg, MODE: 'change', TIME_TO: '0839', MAX_MINUTES: '0', OUT_DIR: 'test/out-chg4' });
+check('30分の範囲に別の列車があっても、今の席（5号車4A）より良くなければ変更しない', !state.changed && !state.bought, r);
+state.tickets = [{ date: d10, id: 1, f: 5, t: 0, car: 9, seat: '4A' }];
+r = await run('change', { ...chg, MODE: 'change', TIME_TO: '0839', OUT_DIR: 'test/out-chg5' });
+check('今の席（9号車）より良い席が別の列車にあれば変更する', /変更が完了しました/.test(r.stdout) && !!state.changed, r);
+
+state.changed = null;
 r = await run('change', { ...chg, MODE: 'change', TICKET: `${d10} 0706`, OUT_DIR: 'test/out-chg3' });
 check('変更するきっぷが無ければ止まる', /変更するきっぷが見つかりません/.test(r.stdout) && !state.changed, r);
 

@@ -342,10 +342,10 @@ function openChange(i) {
   if (!box.hidden) { box.hidden = true; return; }
   const side = store.get('side', 'A');
   box.innerHTML = `
-    <p class="hint" style="margin:0 0 6px">今のきっぷより良い席（窓側・号車の優先順）が空いたら変更します。別の列車に変えたいときは時間帯を広げてください。</p>
+    <p class="hint" style="margin:0 0 6px">出発時刻から30分後までの列車が対象です。今のきっぷの列車が入っている間は、今より良い席（窓側・号車の優先順で上）のときだけ変更します。別の列車に移したいときは、出発時刻をその列車に合わせてください。</p>
     <label class="row"><span>乗車日</span><input type="date" id="cd${i}" value="${esc(t.d)}" min="${todayStr()}"></label>
-    <label class="row"><span>この時刻以降に出発</span><input type="time" id="cf${i}" value="${esc(t.dep)}"></label>
-    <label class="row"><span>この時刻までに出発</span><input type="time" id="ct${i}" value="${esc(t.dep)}"></label>
+    <label class="row"><span>出発時刻</span><input type="time" id="cf${i}" value="${esc(t.dep)}"></label>
+    <p class="hint" id="ch${i}">${esc(t.dep)}〜${esc(plus30(t.dep))} に出発する列車が対象です。</p>
     <div class="seg" style="--n:2;margin-top:8px">
       <input type="radio" name="cs${i}" id="csa${i}" value="A" ${side === 'A' ? 'checked' : ''}><label for="csa${i}">A列優先</label>
       <input type="radio" name="cs${i}" id="csd${i}" value="D" ${side === 'D' ? 'checked' : ''}><label for="csd${i}">D列優先</label>
@@ -357,12 +357,12 @@ function openChange(i) {
     <button class="go" type="button" data-go="${i}">変更の監視を開始</button>
     <div class="msg" id="cmsg${i}"></div>`;
   box.hidden = false;
+  $('cf' + i).addEventListener('input', () => { $('ch' + i).textContent = `${$('cf' + i).value}〜${plus30($('cf' + i).value)} に出発する列車が対象です。`; });
 }
 
 async function startChange(i, btn) {
   const t = tickets[i];
-  const from = $('cf' + i).value, to = $('ct' + i).value;
-  if (from > to) { show($('cmsg' + i), false, '時間帯の始まりが終わりより後になっています。'); return; }
+  const from = $('cf' + i).value, to = plus30(from);
   const toShinjuku = t.t === '新宿';
   const inputs = {
     date: $('cd' + i).value,

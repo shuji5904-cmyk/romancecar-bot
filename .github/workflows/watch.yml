@@ -76,6 +76,21 @@ jobs:
           key: pw-shell-${{ runner.os }}-${{ hashFiles('package.json') }}
       - name: ブラウザの準備
         run: npx playwright install --only-shell chromium
+      # 通知の画面写真で日本語が文字化けしないよう、日本語フォントを用意する（2回目以降はキャッシュから）
+      - name: 日本語フォントの読み込み
+        id: jpfont
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts
+          key: jp-font-notosansjp-v1
+      - name: 日本語フォントの準備
+        run: |
+          mkdir -p ~/.local/share/fonts
+          if [ ! -s ~/.local/share/fonts/NotoSansJP.ttf ]; then
+            curl -sSfL -o ~/.local/share/fonts/NotoSansJP.ttf "https://github.com/google/fonts/raw/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf"
+          fi
+          fc-cache -f ~/.local/share/fonts >/dev/null
+          fc-list :lang=ja family | head -3
       # 前回のログイン状態（暗号化済み）を読み込む。有効ならログインを省ける
       - name: ログイン状態の読み込み
         uses: actions/cache/restore@v4

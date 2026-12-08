@@ -749,9 +749,12 @@ async function tryCandidates(page, trains, current) {
       if (!again) break;
       row = again;
     }
-    const same = current && current.dep === row.dep;
+    const same = current && current.dep === row.dep && current.date === T.date;
+    // 今のきっぷの列車が対象の時間帯に入っているときは、どの列車でも「今の席より良い席」のときだけ変更する
+    // （良い席が無いのに、近くの別の列車へ移ってしまわないように）
+    const mustBeBetter = current && current.date === T.date && current.dep >= WIN_FROM && current.dep <= WIN_TO;
     console.log(`空席を発見: ${row.text}${same ? '（今のきっぷと同じ列車）' : ''}`);
-    const r = await book(page, row, same ? current : null);
+    const r = await book(page, row, mustBeBetter ? current : null);
     if (r && r.dry) return { result: 'dryrun', row };
     if (r === 'gone') continue;
     return { result: r, row };
@@ -826,7 +829,7 @@ async function findTicketToChange(page) {
   const tickets = await readTickets(page);
   const t = tickets.find((x) => x.date === TICKET.date && x.dep === TICKET.dep && x.changeUrl);
   if (!t) return null;
-  return { url: new URL(t.changeUrl, cfg.startUrl).toString(), dep: toMin(t.dep.replace(':', '')), car: t.car, col: t.col, seat: t.seat, train: t.train };
+  return { url: new URL(t.changeUrl, cfg.startUrl).toString(), date: t.date, dep: toMin(t.dep.replace(':', '')), car: t.car, col: t.col, seat: t.seat, train: t.train };
 }
 
 async function attemptChange(page) {
