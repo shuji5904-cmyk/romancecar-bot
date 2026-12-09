@@ -645,29 +645,54 @@ async function book(page, train, current = null) {
   // 本番は記録用の画面写真を撮らずにすぐ実行する（写真は後で撮る）
 
   await clickAndSettle(page, btn);
-  // 確認ダイアログ（購入実行／変更実行など）
-  for (let step = 0; step < 4; step++) {
-    text = await bodyText(page);
-    if (cfg.text.done.test(text)) return 'booked';
-    const c = await findClickable(page, cfg.text.confirmButton);
-    if (c) {
-      await clickAndSettle(page, c);
-      continue;
-    }
-    if (cfg.text.pointShort.test(text)) return 'no-points';
-    if (cfg.text.seatGone.test(text)) return 'gone';
-    break;
+  // 確認ダイアログ（購入実行／予約実行／変更実行。優先シートの注意画面も同じボタン）が出るのを待って押す。
+  // ※ 画面上部の「予約/購入 完了」という手順表示を完了と誤認しないよう、ここでは完了の判定をしない
+  let confirmed = 0;
+  for (let step = 0; step < 3; step++) {
+    const c = await waitClickable(page, cfg.text.confirmButton, step === 0 ? 6000 : 1500);
+    if (!c) break;
+    await clickAndSettle(page, c);
+    confirmed++;
   }
   text = await bodyText(page);
-  if (cfg.text.done.test(text)) return 'booked';
-  // 座席選択の画面に戻されていれば、確定していないので監視を続ける
-  if (/座席種別/.test(text) && (await findClickable(page, btnRe))) {
+  if (!confirmed) throw new Error('確認画面の「実行」ボタンが出ませんでした');
+  if (cfg.text.pointShort.test(text)) return 'no-points';
+  // まだ座席を選ぶ画面のままなら、確定していない（先に取られた等）ので監視を続ける
+  if (/座席種別選択/.test(text) && (await findClickable(page, btnRe))) {
     console.log('座席を確保できませんでした（先に取られた可能性）。監視を続けます');
     return 'gone';
   }
+  // 予約一覧で、本当にその列車・座席のきっぷがあるかを確かめてから「完了」とする
+  const found = await verifyInList(page, train, seat);
+  if (found) return 'booked';
   const s2 = await snap(page, 'after-buy', true);
-  await notify(`${IS_CHANGE ? '変更' : '購入'}結果を確認してください`, `${LABEL}\nボタンは押しましたが、完了画面を確認できませんでした。予約一覧を見てください。`, { priority: 'urgent', tags: 'warning', file: s2, click: cfg.startUrl });
+  await notify(`${IS_CHANGE ? '変更' : IS_RESERVE ? '予約' : '購入'}結果を確認してください`, `${LABEL}\nボタンは押しましたが、予約一覧に ${seat.label} のきっぷが見つかりませんでした。予約一覧を見てください。`, { priority: 'urgent', tags: 'warning', file: s2, click: cfg.startUrl });
   return 'unknown';
+}
+
+async function waitClickable(page, re, ms) {
+  const end = Date.now() + ms;
+  do {
+    const el = await findClickable(page, re);
+    if (el) return el;
+    await sleep(150);
+  } while (Date.now() < end);
+  return null;
+}
+
+// 予約一覧に「乗車日・発車時刻・号車・座席番号」が一致するきっぷがあるか
+async function verifyInList(page, train, seat) {
+  const dep = `${pad(Math.floor(train.dep / 60))}:${pad(train.dep % 60)}`;
+  for (let k = 0; k < 2; k++) {
+    const list = await readTickets(page).catch(() => []);
+    const hit = list.find((t) => t.date.slice(5) === `${pad(M)}-${pad(D)}` && t.dep === dep && t.car === seat.car && t.col === seat.col && t.row === seat.row);
+    if (hit) {
+      console.log(`予約一覧で確認できました（${hit.status}）`);
+      return hit;
+    }
+    await sleep(2000);
+  }
+  return null;
 }
 
 async function windowFail(page, train) {
@@ -809,7 +834,7 @@ async function readTickets(page) {
     return {
       date, dep: tm ? `${pad(tm[1])}:${tm[2]}` : '', from: tm?.[3] || '', arr: tm ? `${pad(tm[4])}:${tm[5]}` : '', to: tm?.[6] || '',
       train: (kv['列車名'] || '').replace(/\s+/g, ''), status: kv['購入履歴'] || '', seatType: kv['座席種別'] || '', seat: kv['座席'] || '',
-      car: sm ? +sm[1] : null, col: sm ? sm[3] : null, price: kv['購入額'] || '', changeUrl: chg,
+      car: sm ? +sm[1] : null, row: sm ? +sm[2] : null, col: sm ? sm[3] : null, price: kv['購入額'] || '', changeUrl: chg,
     };
   });
 }
