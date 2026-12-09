@@ -66,7 +66,7 @@ function detailPage(q, change) {
     <label><input type="checkbox" name="seatmap_choice" id="seatmap_choice_id">一般席の座席をシートマップで選択する</label>
     <div id="cars" style="display:none">${cars}<div id="divInputSeatMap"></div></div>
     <h3>購入／予約選択</h3><label><input type="radio" name="mode" value="buy" checked>購入</label><label><input type="radio" name="mode" value="res" ${change || q.get('id') === '5' ? 'disabled' : ''}>予約のみ</label>${q.get('id') === '5' ? '<p>発車時刻まで45分以内です。予約のみのお取扱いはできません。</p>' : ''}
-    <button type="button" id="button-submit" onclick="const s=document.querySelector('input.seat_checkbox:checked');document.getElementById(s&&s.dataset.wheelchair==='true'?'wcmodal':'modal').style.display='block'">${btn}</button>
+    <button type="button" id="button-submit" onclick="const s=document.querySelector('input.seat_checkbox:checked');if(s&&s.dataset.wheelchair==='true'){document.getElementById('wcmodal').style.display='block'}else{setTimeout(()=>this.form.submit(),300)}">${btn}</button>
     <div id="modal" style="display:none">${btn}しますか？<button type="submit">${btn}実行</button><button type="button">キャンセル</button></div>
     <div id="wcmodal" style="display:none">車いす席、介護席を選択しています。車いす席をご利用の方、介護される方などのためにご用意した座席ですので、ご配慮いただくようお願いいたします。<button type="submit">${btn}実行</button><button type="button">キャンセル</button></div></form>${seatMapScript(q.get('id'))}`;
 }

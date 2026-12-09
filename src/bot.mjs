@@ -645,17 +645,14 @@ async function book(page, train, current = null) {
   // 本番は記録用の画面写真を撮らずにすぐ実行する（写真は後で撮る）
 
   await clickAndSettle(page, btn);
-  // 確認ダイアログ（購入実行／予約実行／変更実行。優先シートの注意画面も同じボタン）が出るのを待って押す。
+  // 普通の席は「購入」だけで次の画面へ進む。優先シートなどは確認画面（購入実行／予約実行／変更実行）が出るので押す。
   // ※ 画面上部の「予約/購入 完了」という手順表示を完了と誤認しないよう、ここでは完了の判定をしない
-  let confirmed = 0;
   for (let step = 0; step < 3; step++) {
-    const c = await waitClickable(page, cfg.text.confirmButton, step === 0 ? 6000 : 1500);
+    const c = await waitConfirmOrLeave(page, step === 0 ? 8000 : 1500);
     if (!c) break;
     await clickAndSettle(page, c);
-    confirmed++;
   }
   text = await bodyText(page);
-  if (!confirmed) throw new Error('確認画面の「実行」ボタンが出ませんでした');
   if (cfg.text.pointShort.test(text)) return 'no-points';
   // まだ座席を選ぶ画面のままなら、確定していない（先に取られた等）ので監視を続ける
   if (/座席種別選択/.test(text) && (await findClickable(page, btnRe))) {
@@ -670,11 +667,17 @@ async function book(page, train, current = null) {
   return 'unknown';
 }
 
-async function waitClickable(page, re, ms) {
+// 確認画面のボタンが出たらそれを返す。座席を選ぶ画面から離れた（次の画面へ進んだ）ら null を返す
+async function waitConfirmOrLeave(page, ms) {
   const end = Date.now() + ms;
   do {
-    const el = await findClickable(page, re);
+    const el = await findClickable(page, cfg.text.confirmButton);
     if (el) return el;
+    const still = await page.locator('#seatmap_choice_id').count().catch(() => 0);
+    if (!still) {
+      await settle(page);
+      return null;
+    }
     await sleep(150);
   } while (Date.now() < end);
   return null;
