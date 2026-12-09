@@ -659,12 +659,12 @@ async function book(page, train, current = null) {
     console.log('座席を確保できませんでした（先に取られた可能性）。監視を続けます');
     return 'gone';
   }
-  // 予約一覧で、本当にその列車・座席のきっぷがあるかを確かめてから「完了」とする
-  const found = await verifyInList(page, train, seat);
-  if (found) return 'booked';
-  const s2 = await snap(page, 'after-buy', true);
-  await notify(`${IS_CHANGE ? '変更' : IS_RESERVE ? '予約' : '購入'}結果を確認してください`, `${LABEL}\nボタンは押しましたが、予約一覧に ${seat.label} のきっぷが見つかりませんでした。予約一覧を見てください。`, { priority: 'urgent', tags: 'warning', file: s2, click: cfg.startUrl });
-  return 'unknown';
+  // 座席を選ぶ画面から次の画面へ進んだので、完了として通知する（結果は本人が予約一覧で確認する）
+  if (cfg.text.seatGone.test(text) && !cfg.text.done.test(text)) {
+    console.log('座席を確保できませんでした（先に取られた可能性）。監視を続けます');
+    return 'gone';
+  }
+  return 'booked';
 }
 
 // 確認画面のボタンが出たらそれを返す。座席を選ぶ画面から離れた（次の画面へ進んだ）ら null を返す
@@ -683,20 +683,6 @@ async function waitConfirmOrLeave(page, ms) {
   return null;
 }
 
-// 予約一覧に「乗車日・発車時刻・号車・座席番号」が一致するきっぷがあるか
-async function verifyInList(page, train, seat) {
-  const dep = `${pad(Math.floor(train.dep / 60))}:${pad(train.dep % 60)}`;
-  for (let k = 0; k < 2; k++) {
-    const list = await readTickets(page).catch(() => []);
-    const hit = list.find((t) => t.date.slice(5) === `${pad(M)}-${pad(D)}` && t.dep === dep && t.car === seat.car && t.col === seat.col && t.row === seat.row);
-    if (hit) {
-      console.log(`予約一覧で確認できました（${hit.status}）`);
-      return hit;
-    }
-    await sleep(2000);
-  }
-  return null;
-}
 
 async function windowFail(page, train) {
   {
