@@ -631,7 +631,7 @@ async function book(page, train, current = null) {
     return 'gone';
   }
   if (!seat) {
-    if (windowOnlyNow() && !IS_CHANGE) await windowFail(page, train);
+    if (windowOnlyNow() && !IS_CHANGE && T.mode !== 'probe') await windowFail(page, train);
     else console.log('条件に合う座席がありませんでした');
     return 'gone';
   }
@@ -741,15 +741,19 @@ async function attempt(page) {
       console.log(`${{ true: '◯', false: '×', null: '？' }[String(trainAvailable(t))]} ${t.text}`);
       for (const s of t.seats) console.log(`    ${s.name}: ${{ true: '空き', false: 'なし', null: '判定不能' }[String(seatAvailable(s))]} | ${s.around}`);
     }
-    await dumpHtml(page, 'a:has(img[src*="sentaku"]) >> xpath=ancestor::*[3]', '列車カード');
-    // 空きのある列車の詳細画面まで進んで構造を記録（購入はしない）
-    const t = trains.find((x) => trainAvailable(x) !== false);
-    let detail = '';
+    // 時間帯内の列車の空き状況と、最初に空いている列車で今取れそうな座席を通知する（購入はしない）
+    const hm = (x) => `${pad(Math.floor(x / 60))}:${pad(x % 60)}`;
+    const nm = (t) => t.text.replace(/^列車名/, '').replace(/\s*(時刻)?\s*\d{1,2}:\d{2}.*$/, '').trim();
+    const inWin = trains.filter((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO).sort((x, y) => x.dep - y.dep);
+    const lines = inWin.map((t) => `${trainAvailable(t) ? '◯' : '×'} ${hm(t.dep)}発 ${nm(t)}`);
+    const t = inWin.find((x) => trainAvailable(x));
+    let seatLine = '';
     if (t) {
-      const r = await book(page, t);
-      detail = `\n詳細画面: 照合NG=${(r.problems || []).join('・') || 'なし'} / 料金 ${r.fee} / 残高 ${r.balance}`;
+      const r = await book(page, t).catch((e) => ({ error: e.message }));
+      if (r && r.seat) seatLine = `\n→ ${hm(t.dep)}発で今取れそうな席: ${r.seat}`;
+      else if (r === 'gone') seatLine = `\n→ ${hm(t.dep)}発は、条件（${windowOnlyNow() ? '窓側のA・D列' : '座席の条件'}）に合う席がありません`;
     }
-    await notify('お試し実行 完了', `${LABEL}\n列車 ${trains.length}件を読み取り、うち空きありと判定 ${trains.filter((x) => trainAvailable(x)).length}件。${detail}`, { file: shot, tags: 'mag' });
+    await notify('空席照会の結果', `${LABEL}\n${lines.join('\n') || '時間帯内の列車はありません'}${seatLine}`, { tags: 'mag' });
     return 'probe';
   }
 

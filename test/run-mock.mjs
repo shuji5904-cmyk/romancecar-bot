@@ -34,7 +34,7 @@ function check(name, pass, r) {
 }
 
 let r = await run('probe');
-check('probe（列車を読み取り、詳細画面まで進む）', r.status === 0 && /読み取れた列車/.test(r.stdout) && /照合NG=なし/.test(r.stdout), r);
+check('空席照会（時間帯内の列車の空き状況を通知、購入はしない）', r.status === 0 && /空席照会の結果/.test(r.stdout) && /× 08:09発 モーニングウェイ10号/.test(r.stdout) && !state.bought, r);
 
 r = await run('dryrun');
 check('dryrun（空いた列車で、シートマップから 8号車4A を選んで購入直前で止まる）', r.status === 0 && /テスト成功/.test(r.stdout) && /モーニングウェイ10号/.test(r.stdout) && /8号車 4A席/.test(r.stdout) && !state.bought, r);

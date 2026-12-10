@@ -115,8 +115,9 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
         <div class="seg" style="--n:2">
           <input type="radio" name="mode" id="m1" value="purchase" checked><label for="m1">自動購入</label>
           <input type="radio" name="mode" id="m4" value="reserve"><label for="m4">自動予約（予約のみ）</label>
+          <input type="radio" name="mode" id="m3" value="probe"><label for="m3">空席照会（1回）</label>
         </div>
-        <p class="hint">「予約のみ」は支払いを後で行う予約です。発車45分前を過ぎた列車は予約できないため、何もしません（監視の速さの切り替えも、この締切を基準にします）。</p>
+        <p class="hint">「空席照会」は1回だけ照会して、時間帯内の列車の空き状況と今取れそうな席を通知します（購入はしません）。「予約のみ」は支払いを後で行う予約です。発車45分前を過ぎた列車は予約できないため、何もしません（監視の速さの切り替えも、この締切を基準にします）。</p>
       </div>
       <button class="go" id="go" type="submit">監視を開始</button>
       <div class="msg" id="msg"></div>
@@ -251,9 +252,14 @@ function updDays() {
   $('daysHint').textContent = m
     ? '監視はしません。選んだ日をそれぞれ1回だけ照会し、その時点で空いている日の分だけ購入・予約して、結果をまとめて通知します（窓側のA・D列で探します）。'
     : '空きが出るまで監視を続けます。';
-  $('go').textContent = m ? '空いている日の分を取る' : '監視を開始';
+  updGo();
   if (m) renderCal();
 }
+function updGo() {
+  const probe = document.querySelector('input[name=mode]:checked').value === 'probe';
+  $('go').textContent = probe ? '空席を照会する' : isMulti() ? '空いている日の分を取る' : '監視を開始';
+}
+document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', updGo));
 document.querySelectorAll('input[name=days]').forEach((r) => r.addEventListener('change', updDays));
 updDays();
 
@@ -278,6 +284,7 @@ $('f').addEventListener('submit', async (e) => {
   const multi = isMulti();
   if (multi && !picked.size) { show($('msg'), false, '日付を1日以上選んでください。'); return; }
   const kind = document.querySelector('input[name=mode]:checked').value;
+  if (multi && kind === 'probe') { show($('msg'), false, '空席照会は「1日を監視」で使ってください。'); return; }
   const inputs = {
     date: multi ? [...picked].sort().join(',') : $('date').value,
     direction: document.querySelector('input[name=dir]:checked').value,
@@ -289,7 +296,9 @@ $('f').addEventListener('submit', async (e) => {
   store.set('station', inputs.station); store.set('from', from);  store.set('dir', inputs.direction); store.set('side', inputs.window_side);
   const sec = inputs.direction === '新宿着' ? `${inputs.station}→新宿` : `新宿→${inputs.station}`;
   $('go').disabled = true;
-  await dispatch(inputs, $('msg'), multi
+  await dispatch(inputs, $('msg'), kind === 'probe'
+    ? `空席を照会しています：${fmtDate(inputs.date)} ${sec} ${from}〜${to}。30秒ほどで ntfy に結果が届きます。`
+    : multi
     ? `${picked.size}日分を照会します：${[...picked].sort().map(fmtDate).join('、')} ${sec} ${from}〜${to}。終わったら ntfy に結果がまとめて届きます（1日あたり10〜20秒）。`
     : `監視を依頼しました：${fmtDate(inputs.date)} ${sec} ${from}〜${to}。まもなく ntfy に「監視を開始しました」が届きます。`);
   $('go').disabled = false;
