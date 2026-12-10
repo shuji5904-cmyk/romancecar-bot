@@ -927,51 +927,30 @@ async function maskedHtml(page, finder, label, max = 7000, marker = null) {
 }
 
 async function explore(page) {
-  await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded' });
-  await settle(page);
-  await ensureLoggedIn(page);
-  await openSearch(page);
+  // ページごとの通信の内訳と、表示完了までの時間を測る（読み取りのみ）
+  const reqs = [];
+  page.on('requestfinished', (r) => reqs.push({ t: r.resourceType(), h: new URL(r.url()).host, ms: r.timing().responseEnd }));
+  page.on('requestfailed', (r) => reqs.push({ t: r.resourceType(), h: new URL(r.url()).host, ms: -1 }));
+  const measure = async (label, fn) => {
+    reqs.length = 0;
+    const t0 = Date.now();
+    await fn();
+    const tDom = Date.now() - t0;
+    await page.waitForLoadState('load').catch(() => {});
+    const tLoad = Date.now() - t0;
+    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+    const tIdle = Date.now() - t0;
+    const by = {};
+    for (const r of reqs) { const k = `${r.h === 'www.web-odakyu.com' ? '自サイト' : r.h} ${r.t}`; by[k] = (by[k] || 0) + 1; }
+    console.log(`${label}: DOM ${tDom}ms / load ${tLoad}ms / 通信が落ち着く ${tIdle}ms / 通信${reqs.length}件 ${JSON.stringify(by)}`);
+  };
+  await measure('検索画面', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' }));
+  if (await visible(page.locator('input[type=password]').first())) { await ensureLoggedIn(page); await measure('検索画面(ログイン後)', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' })); }
   await fillSearch(page);
-  await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
-  const trains = (await searchAll(page)).filter((x) => trainAvailable(x));
-  console.log(`空きのある列車 ${trains.length}件`);
-  for (let i = 0; i < Math.min(3, trains.length); i++) {
-    if (i > 0) { await page.goBack(); await settle(page); await page.waitForTimeout(1000); await readTrains(page); }
-    const sel = page.locator(`[data-rcbot="${trains[i].idx}"]`).first();
-    await Promise.all([page.waitForURL(/seatReservation/, { timeout: 20000 }).catch(() => {}), sel.click().catch(() => sel.evaluate((e) => e.click()))]);
-    await settle(page);
-    await page.waitForSelector('#seatmap_choice_id', { timeout: 15000 }).catch(() => {});
-    const info = await page.evaluate(async () => {
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-      const cb = document.querySelector('#seatmap_choice_id');
-      if (!cb) return 'シートマップなし';
-      if (!cb.checked) cb.click();
-      for (let k = 0; k < 200 && !document.querySelector('.seat_map_gousha_label'); k++) await sleep(25);
-      const out = [];
-      const scripts = [...document.querySelectorAll('script')].map((x) => x.textContent).filter((t) => /wheel|車いす|車椅子|優先/.test(t));
-      out.push('関連script: ' + scripts.map((t) => { const i = t.search(/wheel|車いす|車椅子|優先/); return t.slice(Math.max(0, i - 300), i + 500).replace(/\s+/g, ' ').replace(/\d{3,}/g, '9'); }).join(' ||| ').slice(0, 2500));
-      const cars = [...new Set([...document.querySelectorAll('label[for^="carriage-"]')].map((l) => parseInt(l.getAttribute('for').split('-')[1], 10)))];
-      out.push('空きのある号車: ' + cars.join(','));
-      for (const n of [5, 8]) {
-        const lab = [...document.querySelectorAll(`label[for^="carriage-${String(n).padStart(2, '0')}-"]`)].find((l) => l.offsetParent !== null);
-        if (!lab) { out.push(`${n}号車: ボタンなし`); continue; }
-        lab.click();
-        for (let k = 0; k < 200 && parseInt(document.querySelector('.seat_map_gousha_label')?.textContent || '', 10) !== n; k++) await sleep(25);
-        const wc = [...document.querySelectorAll('input.seat_checkbox')].filter((e) => e.getAttribute('data-wheelchair') === 'true' || e.nextElementSibling?.querySelector('.icon-wc-seat'));
-        out.push(`${n}号車 車いす対応席: ` + wc.map((e) => `${e.nextElementSibling?.textContent.trim()} data-wheelchair=${e.getAttribute('data-wheelchair')} disabled=${e.disabled} class=${e.className} img=${e.nextElementSibling?.querySelector('img')?.className || ''}`).join(' / '));
-        const free = wc.find((e) => !e.disabled);
-        if (free) {
-          free.nextElementSibling.click();
-          await sleep(800);
-          const modal = [...document.querySelectorAll('.modal.show, .modal[style*="block"], [role=dialog]')].map((m) => m.innerText.replace(/\s+/g, ' ').slice(0, 300));
-          out.push(`  選択後: checked=${free.checked} / 表示されたダイアログ: ${modal.join(' | ') || 'なし'}`);
-          if (free.checked) free.nextElementSibling.click();
-        }
-      }
-      return out.join('\n');
-    });
-    console.log(`--- 列車${i + 1} ---\n${info}`);
-  }
+  await measure('検索結果', async () => { const b = await findClickable(page, cfg.text.searchSubmit); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), b.click()]); });
+  const trains = await readTrains(page);
+  const t = trains.find((x) => trainAvailable(x));
+  if (t) await measure('詳細画面', async () => { const el = page.locator(`[data-rcbot="${t.idx}"]`).first(); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), el.evaluate((e) => e.click())]); });
 }
 
 async function dumpDomMasked(page, label) {
