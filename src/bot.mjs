@@ -435,7 +435,7 @@ async function searchAll(page) {
     const more = await findClickable(page, cfg.text.nextTrains);
     if (!more) break;
     // 次のページで空席が見つかった場合に備え、今のページで候補があればここで止める
-    if (trains.some((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO && trainAvailable(t))) break;
+    if (T.mode !== 'probe' && trains.some((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO && trainAvailable(t))) break;
     await clickAndSettle(page, more);
   }
   return all;
