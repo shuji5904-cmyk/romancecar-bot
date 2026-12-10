@@ -144,8 +144,9 @@ async function snap(page, name, keep = T.mode === 'probe') {
 
 async function settle(page) {
   await page.waitForLoadState('domcontentloaded').catch(() => {});
-  await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-  await sleep(200);
+  // このサイトは読み込みが少なく、表示から約0.5秒で通信が落ち着く。待ちすぎないよう上限を短くする
+  await page.waitForLoadState('networkidle', { timeout: 2000 }).catch(() => {});
+  await sleep(100);
 }
 
 async function visible(loc) {
@@ -423,8 +424,10 @@ function trainAvailable(t) {
   return seatAvailable(g[0]);
 }
 
+let lastSearchPaged = false; // 「後列車」で次のページへ進んだか（進んだ場合は再読み込みでの照会を使わない）
 async function searchAll(page) {
   const all = [];
+  lastSearchPaged = false;
   for (let p = 0; p < 6; p++) {
     const text = await bodyText(page);
     if (cfg.text.notOnSale.test(text) && !/→/.test(text)) throw new NotOnSale('乗車日がまだ照会できません');
@@ -436,6 +439,7 @@ async function searchAll(page) {
     if (!more) break;
     // 次のページで空席が見つかった場合に備え、今のページで候補があればここで止める
     if (T.mode !== 'probe' && trains.some((t) => t.dep >= WIN_FROM && t.dep <= WIN_TO && trainAvailable(t))) break;
+    lastSearchPaged = true;
     await clickAndSettle(page, more);
   }
   return all;
@@ -595,12 +599,27 @@ async function prepareDetail(page, train, current) {
   return r.seat;
 }
 
-async function book(page, train, current = null) {
+// 列車の詳細（座席選び・購入）は別のタブで開く。照会結果のタブはそのまま残し、次の照会は再読み込みだけで済ませる
+let detailTab = null;
+let lastPage = null;
+class LoggedOut extends Error {}
+async function book(listPage, train, current = null) {
   const tb = Date.now();
-  const sel = page.locator(`[data-rcbot="${train.idx}"]`).first();
-  await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
-  await settle(page);
+  const sel = listPage.locator(`[data-rcbot="${train.idx}"]`).first();
+  const href = await sel.getAttribute('href').catch(() => null);
+  let page = listPage;
+  if (href && !href.startsWith('javascript')) {
+    if (!detailTab || detailTab.isClosed()) detailTab = await listPage.context().newPage();
+    page = detailTab;
+    await page.goto(new URL(href, listPage.url()).toString(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await settle(page);
+  } else {
+    await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
+    await settle(page);
+  }
+  lastPage = page;
   console.log(`詳細画面を開く: ${Date.now() - tb}ms`);
+  if (/\/login/.test(page.url())) throw new LoggedOut('ログインが切れていました');
   let text = await bodyText(page);
   await dumpDom(page, '列車の詳細画面');
   if (cfg.text.seatGone.test(text) && !/座席種別/.test(text)) return 'gone';
@@ -699,12 +718,32 @@ ${train.text.slice(0, 60)}
 }
 
 // ---------- 1回分のチェック ----------
+// 前回の照会結果のタブを再読み込みして、もう一度照会する（検索画面を開き直すより約半分の時間で済む）
+let resultsReady = false;
+async function reloadResults(page) {
+  if (!resultsReady) return null;
+  resultsReady = false;
+  const t0 = Date.now();
+  const ok = await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).then(() => true).catch(() => false);
+  if (!ok || /\/login/.test(page.url()) || !/空席状況/.test(await page.title().catch(() => ''))) return null;
+  if (IS_CHANGE && !/列車変更/.test(await bodyText(page))) return null;
+  const trains = await readTrains(page);
+  if (!trains.length) return null;
+  resultsReady = true;
+  console.log(`  照会（再読み込み）: ${Date.now() - t0}ms`);
+  return trains;
+}
+
 // 検索画面（新規予約）のURL。トップを経由せず直接開く。ログインが切れていればログイン画面に飛ばされ、
 // ログイン後にサイトが検索画面へ戻してくれる
 let searchUrl = new URL(cfg.searchPath, cfg.startUrl).toString();
 const onSearchPage = async (page) => (await visible(page.locator('#s_eki_cod').first())) || (await visible(page.getByText(/ご利用区間の指定/).first()));
 async function attempt(page) {
   if (IS_CHANGE) return attemptChange(page);
+  if (T.mode !== 'probe') {
+    const quick = await reloadResults(page);
+    if (quick) return tryCandidates(page, quick, null);
+  }
   let ready = false;
   if (searchUrl) {
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
@@ -772,6 +811,7 @@ async function attempt(page) {
     return 'probe';
   }
 
+  resultsReady = !lastSearchPaged;
   return tryCandidates(page, trains, null);
 }
 
@@ -784,8 +824,8 @@ async function tryCandidates(page, trains, current) {
     .sort((a, b) => a.dep - b.dep);
   for (let i = 0; i < Math.min(3, hits.length); i++) {
     let row = hits[i];
-    if (i > 0) {
-      // 結果一覧に戻って、同じ列車をもう一度探す
+    if (i > 0 && lastPage === page) {
+      // 同じタブで詳細を開いた場合だけ、結果一覧に戻って同じ列車をもう一度探す
       await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
       await settle(page);
       const again = (await readTrains(page)).find((t) => t.dep === row.dep && t.text === row.text);
@@ -876,6 +916,10 @@ async function findTicketToChange(page) {
 }
 
 async function attemptChange(page) {
+  if (changeTarget) {
+    const quick = await reloadResults(page);
+    if (quick) return tryCandidates(page, quick, changeTarget);
+  }
   let ready = false;
   if (changeTarget) {
     await page.goto(changeTarget.url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
@@ -897,6 +941,7 @@ async function attemptChange(page) {
   if (!submit) throw new Error('「空席照会」ボタンが見つかりません');
   await clickAndSettle(page, submit);
   const trains = await searchAll(page);
+  resultsReady = !lastSearchPaged;
   return tryCandidates(page, trains, changeTarget);
 }
 
@@ -1067,6 +1112,7 @@ const startedSec = Math.floor(startedAt / 1000);
 let errors = 0;
 let announcedFast = 0;
 let windowFailNotified = false;
+let loggedOutStreak = 0; // 続けてログインが切れた回数（多すぎるときは通常のエラーとして間隔をあける）
 let tries = 0;
 let exitCode = 0;
 const ONESHOT = env.ONESHOT === '1'; // 複数日モードの各日: 1回だけ照会して結果を返す
@@ -1092,19 +1138,20 @@ try {
     const checkStarted = Date.now();
     try {
       const r = await attempt(page);
+      loggedOutStreak = 0;
       oneshotResult = { result: (r && r.result) || r, train: r?.row?.text, seat: r?.row?.seat };
       errors = 0;
       if (r === 'probe') break;
       if (r.result === 'booked') {
         // 文字の通知を先に送り、画面写真は後から送る（通知を少しでも早く届けるため）
         await notify(IS_CHANGE ? '変更が完了しました' : IS_RESERVE ? '予約が完了しました（支払いはまだです）' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', click: cfg.startUrl });
-        const shot = await snap(page, 'booked', true);
+        const shot = await snap(lastPage || page, 'booked', true);
         await notify('完了時の画面', LABEL, { priority: 'low', file: shot });
         if (!ONESHOT) await publishTickets(await readTickets(page)).catch(() => {});
         break;
       }
       if (r.result === 'dryrun') {
-        const shot = await snap(page, 'dryrun', true);
+        const shot = await snap(lastPage || page, 'dryrun', true);
         await notify(`テスト成功：${IS_CHANGE ? '変更' : '購入'}ボタンの直前まで進みました`, `${LABEL}\n${r.row.text.slice(0, 80)}\n選んだ座席: ${r.row.seat || '-'}\n本番は「${IS_CHANGE ? '自動変更' : '自動購入'}」で開始してください。`, { priority: 'high', tags: 'white_check_mark', file: shot });
         break;
       }
@@ -1119,6 +1166,13 @@ try {
       if (r.result === 'no-points') break;
       console.log(`[${new Date().toISOString()}] #${tries} 空席なし`);
     } catch (e) {
+      if (e instanceof LoggedOut && !ONESHOT && ++loggedOutStreak <= 3) {
+        // 途中でログインが切れた（ほかの端末でログインした等）: すぐにログインし直してやり直す
+        console.log(`[${new Date().toISOString()}] #${tries} ${e.message}。すぐにやり直します`);
+        resultsReady = false;
+        changeTarget = null;
+        continue;
+      }
       oneshotResult = { result: e instanceof NotOnSale ? 'notonsale' : 'error', message: e.message };
       if (ONESHOT) { if (!(e instanceof NotOnSale)) await snap(page, 'error', true); break; }
       if (e instanceof NotOnSale) {
@@ -1127,7 +1181,7 @@ try {
         errors++;
         const where = `${page.url().replace(/[?#].*/, '').replace(/\d/g, '9')} 「${(await page.title().catch(() => '')).slice(0, 40)}」 ${((await bodyText(page).catch(() => '')).match(/(メンテナンス|サービス時間|利用時間|時間外|ご利用いただけません)[^\n]{0,40}/) || [''])[0]}`;
         console.log(`[${new Date().toISOString()}] #${tries} エラー: ${e.message} @ ${where}`);
-        const shot = await snap(page, `error-${errors}`, true);
+        const shot = await snap(lastPage || page, `error-${errors}`, true);
         if (T.mode === 'probe' || errors === 5) {
           await notify('エラーが続いています', `${LABEL}\n${e.message}\n画面が変わった可能性があります。監視は続けます。`, { priority: 'high', tags: 'warning', file: shot });
         }

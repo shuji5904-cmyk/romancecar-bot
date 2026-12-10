@@ -150,7 +150,7 @@ export function start(port = 0) {
         return `<div class="train"><a href="/wsr/detail?id=${id}&${q}" class="btn"><img src="/img/btn_select.png" alt="" width="120" height="120"></a><div class="info"><span>${t[0]}</span><br><span>${t[1]} ${from}</span> <svg width="10" height="10"></svg> <span>${t[2]} ${to}</span><div>${seats}</div></div></div>`;
       }).join('');
       const more = off + 3 < timetable.length ? `<a href="/wsr/results?${new URLSearchParams({ ...Object.fromEntries(q), off: off + 3 })}">後列車 »</a>` : '';
-      return send(`<h2>${q.get('chg') ? '列車変更 空席状況' : '空席状況'}</h2><p>乗車日：${mo}月${d}日(日) 発時刻検索： ${list.length}件</p>${cards}${more}`);
+      return send(`<title>空席照会／予約／購入 空席状況</title><h2>${q.get('chg') ? '列車変更 空席状況' : '空席状況'}</h2><p>乗車日：${mo}月${d}日(日) 発時刻検索： ${list.length}件</p>${cards}${more}`);
     }
     if (p === '/detail') return send(detailPage(u.searchParams, !!u.searchParams.get('chg')));
     if (p === '/buy' || p === '/change') {
