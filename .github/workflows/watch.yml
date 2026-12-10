@@ -1,5 +1,5 @@
 name: ロマンスカー監視
-run-name: "${{ inputs.mode == 'tickets' && 'きっぷ一覧の更新' || '' }}${{ inputs.mode != 'tickets' && inputs.date || '' }} ${{ inputs.mode != 'tickets' && format(' {0} {1}-{2} {3}', inputs.direction == '新宿着' && format('{0}→新宿', inputs.station) || format('新宿→{0}', inputs.station), inputs.time_from, inputs.time_to, inputs.mode) || '' }}"
+run-name: "${{ inputs.mode == 'tickets' && 'きっぷ一覧の更新' || '' }}${{ inputs.mode != 'tickets' && inputs.date || '' }} ${{ inputs.mode != 'tickets' && format(' {0} {1}-{2} {3}', inputs.direction == '新宿着' && format('{0}→新宿', inputs.station) || format('新宿→{0}', inputs.station), inputs.time_from, inputs.time_to, inputs.mode) || '' }}${{ inputs.ticket != '' && format(' [{0}]', inputs.ticket) || '' }}"
 
 on:
   workflow_dispatch:

@@ -339,13 +339,17 @@ function renderTickets(d) {
       <div class="tk-route">${esc(t.f)} → ${esc(t.t)}（${esc(t.arr)}着）</div>
       <div class="tk-meta">${esc(t.tr)}${t.ty && t.ty !== '一般席' ? '・' + esc(t.ty) : ''}</div>
       <span class="tk-seat">${esc(t.s)}</span>
+      <div id="tkrun${i}"></div>
       <div class="tk-actions">${canChange ? `<button class="sub-btn" type="button" data-chg="${i}">列車・座席を変更</button>` : '<span class="hint">このきっぷは変更できません</span>'}</div>
       <div class="chg" id="chg${i}" hidden></div>
     </div>`;
   }).join('');
+  renderTicketRuns();
 }
 
-$('tickets').addEventListener('click', (e) => {
+$('tickets').addEventListener('click', async (e) => {
+  const stop = e.target.closest('[data-id]');
+  if (stop) return stopRun(stop);
   const b = e.target.closest('[data-chg]');
   if (b) return openChange(+b.dataset.chg);
   const go = e.target.closest('[data-go]');
@@ -411,6 +415,17 @@ $('refresh').addEventListener('click', async () => {
 });
 
 // ---- 実行中の監視 ----
+let activeRuns = [];
+// きっぷごとに、そのきっぷの変更監視が動いていれば「変更を監視中」と停止ボタンを出す
+function renderTicketRuns() {
+  tickets.forEach((t, i) => {
+    const box = $('tkrun' + i);
+    if (!box) return;
+    const key = `[${t.d} ${t.dep.replace(':', '')}]`;
+    const runs = activeRuns.filter((r) => (r.display_title || '').endsWith(key));
+    box.innerHTML = runs.map((r) => `<div class="run" style="border-top:0;padding:6px 0"><div><strong>変更を監視中</strong><small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" type="button" data-id="${Number(r.id)}">変更監視を停止</button></div>`).join('');
+  });
+}
 async function loadRuns() {
   const box = $('runs');
   if (!$('token').value.trim()) { box.innerHTML = '<p class="hint">トークンを設定すると表示されます。</p>'; return; }
@@ -418,20 +433,24 @@ async function loadRuns() {
     const lists = await Promise.all(['in_progress', 'queued'].map((s) =>
       fetch(`${API}/workflows/watch.yml/runs?status=${s}&per_page=20`, { headers: headers() }).then((r) => r.ok ? r.json() : { workflow_runs: [] })));
     const runs = lists.flatMap((l) => l.workflow_runs || []);
+    activeRuns = runs;
+    if (tickets.length) renderTicketRuns();
     if (!runs.length) { box.innerHTML = '<p class="hint">実行中の監視はありません。</p>'; return; }
-    const name = (s) => s.replace(/\s+/g, ' ').replace(/ (\d{2})(\d{2})-(\d{2})(\d{2}) /, ' $1:$2〜$3:$4 ')
-      .replace(/ purchase$/, ' 自動購入').replace(/ reserve$/, ' 自動予約').replace(/ multi_purchase$/, ' 複数日の購入').replace(/ multi_reserve$/, ' 複数日の予約').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change$/, ' 自動変更').replace(/ change_dryrun$/, ' 変更直前まで');
+    const name = (s) => s.replace(/\s*\[(\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})\]$/, (_, y, m, d, hh, mm) => `（${+m}/${+d} ${hh}:${mm}発のきっぷ）`).replace(/\s+/g, ' ').replace(/ (\d{2})(\d{2})-(\d{2})(\d{2}) /, ' $1:$2〜$3:$4 ')
+      .replace(/ purchase$/, ' 自動購入').replace(/ reserve$/, ' 自動予約').replace(/ multi_purchase$/, ' 複数日の購入').replace(/ multi_reserve$/, ' 複数日の予約').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change_dryrun(?=（|$)/, ' 変更直前まで').replace(/ change(?=（|$)/, ' 自動変更');
     box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(name(r.display_title))}<small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" data-id="${Number(r.id)}">停止</button></div>`).join('');
   } catch {
     box.innerHTML = '<p class="hint">読み込めませんでした。</p>';
   }
 }
-$('runs').addEventListener('click', async (e) => {
-  const b = e.target.closest('[data-id]');
-  if (!b) return;
+async function stopRun(b) {
   b.disabled = true; b.textContent = '停止中…';
   await fetch(`${API}/runs/${b.dataset.id}/cancel`, { method: 'POST', headers: headers() }).catch(() => {});
   setTimeout(loadRuns, 3000);
+}
+$('runs').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-id]');
+  if (b) stopRun(b);
 });
 
 showTab(store.get('tab', 'buy'));
