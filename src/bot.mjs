@@ -948,6 +948,14 @@ async function explore(page) {
   if (await visible(page.locator('input[type=password]').first())) { await ensureLoggedIn(page); await measure('検索画面(ログイン後)', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' })); }
   await fillSearch(page);
   await measure('検索結果', async () => { const b = await findClickable(page, cfg.text.searchSubmit); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), b.click()]); });
+  console.log(`検索結果のURL: ${page.url().replace(/\d/g, '9')}`);
+  for (let k = 1; k <= 3; k++) {
+    await measure(`検索結果の再読み込み${k}`, () => page.reload({ waitUntil: 'domcontentloaded' }));
+    const tr = await readTrains(page);
+    console.log(`  → 列車${tr.length}件 / URL ${page.url().replace(/\d/g, '9')} / ${(await page.title()).slice(0, 30)}`);
+  }
+  const hrefs = await page.$$eval('a', (as) => as.filter((a) => a.querySelector('img[src*="sentaku"]')).map((a) => `${a.getAttribute('href') || ''} onclick=${(a.getAttribute('onclick') || '').slice(0, 80)}`));
+  console.log('選択ボタン: ' + hrefs.slice(0, 2).map((h) => h.replace(/\d/g, '9')).join(' | '));
   const trains = await readTrains(page);
   const t = trains.find((x) => trainAvailable(x));
   if (t) await measure('詳細画面', async () => { const el = page.locator(`[data-rcbot="${t.idx}"]`).first(); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), el.evaluate((e) => e.click())]); });
