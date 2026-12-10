@@ -749,7 +749,22 @@ async function attempt(page) {
     const t = inWin.find((x) => trainAvailable(x));
     let seatLine = '';
     if (t) {
-      const r = await book(page, t).catch((e) => ({ error: e.message }));
+      // 一覧の後ろのページまで読んだので、照会し直してその列車を探してから詳細を開く
+      let target = (await readTrains(page)).find((x) => x.dep === t.dep && x.text === t.text);
+      if (!target) {
+        await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await settle(page);
+        await fillSearch(page);
+        await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
+        for (let p = 0; p < 6 && !target; p++) {
+          target = (await readTrains(page)).find((x) => x.dep === t.dep && x.text === t.text);
+          if (target) break;
+          const more = await findClickable(page, cfg.text.nextTrains);
+          if (!more) break;
+          await clickAndSettle(page, more);
+        }
+      }
+      const r = target ? await book(page, target).catch((e) => ({ error: e.message })) : null;
       if (r && r.seat) seatLine = `\n→ ${hm(t.dep)}発で今取れそうな席: ${r.seat}`;
       else if (r === 'gone') seatLine = `\n→ ${hm(t.dep)}発は、条件（${windowOnlyNow() ? '窓側のA・D列' : '座席の条件'}）に合う席がありません`;
     }
