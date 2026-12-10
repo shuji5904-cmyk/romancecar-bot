@@ -486,7 +486,19 @@ const COLS_AISLE = T.windowSide === 'D' ? ['C', 'B'] : ['B', 'C'];
 // current を渡すと、それより良い席のときだけ選ぶ（同じ列車での席の変更用）
 async function pickSeat(page, opts) {
   const t0 = Date.now();
-  const r = await pickSeatInner(page, opts);
+  let r;
+  for (let k = 0; ; k++) {
+    try {
+      r = await pickSeatInner(page, opts);
+      break;
+    } catch (e) {
+      // シートマップの切り替えで画面が読み込み直された場合は、読み込みを待ってやり直す
+      if (k >= 2 || !/Execution context was destroyed|navigation|Target closed/i.test(e.message)) throw e;
+      console.log('  画面が読み込み直されたので、座席選びをやり直します');
+      await page.waitForLoadState('domcontentloaded').catch(() => {});
+      await settle(page);
+    }
+  }
   console.log(`座席選び: ${Date.now() - t0}ms（号車を${r.scanned ?? '?'}両確認）`);
   return r;
 }
