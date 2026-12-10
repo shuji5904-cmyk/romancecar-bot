@@ -216,10 +216,10 @@ async function ensureLoggedIn(page) {
   const pwSel = cfg.css.loginPw || 'input[type=password]';
   if (!(await visible(page.locator(pwSel).first()))) {
     if (await visible(page.getByText(cfg.text.logout).first())) return;
-    const link = await findClickable(page, /ログイン/);
-    if (!link) return;
+    if (!(await findClickable(page, /ログイン/))) return;
     const tl0 = Date.now();
-    await clickAndSettle(page, link);
+    await page.goto(new URL('login', cfg.startUrl).toString(), { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await settle(page);
     console.log(`  ログイン画面へ: ${Date.now() - tl0}ms → ${page.url().replace(/\d/g, '9')}`);
     if (!(await visible(page.locator(pwSel).first()))) return;
   }
@@ -699,14 +699,24 @@ ${train.text.slice(0, 60)}
 }
 
 // ---------- 1回分のチェック ----------
-let searchUrl = null; // 一度開いた検索画面のURL。2回目以降はトップを経由せず直接開いて時間を短縮する
+// 検索画面（新規予約）のURL。トップを経由せず直接開く。ログインが切れていればログイン画面に飛ばされ、
+// ログイン後にサイトが検索画面へ戻してくれる
+let searchUrl = new URL(cfg.searchPath, cfg.startUrl).toString();
+const onSearchPage = async (page) => (await visible(page.locator('#s_eki_cod').first())) || (await visible(page.getByText(/ご利用区間の指定/).first()));
 async function attempt(page) {
   if (IS_CHANGE) return attemptChange(page);
   let ready = false;
   if (searchUrl) {
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
     await settle(page);
-    ready = (await visible(page.getByText(/ご利用区間の指定|出発駅/).first())) && !(await visible(page.locator('input[type=password]').first()));
+    if (await visible(page.locator('input[type=password]').first())) {
+      await ensureLoggedIn(page);
+      if (!(await onSearchPage(page))) {
+        await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+        await settle(page);
+      }
+    }
+    ready = (await onSearchPage(page)) && !(await visible(page.locator('input[type=password]').first()));
   }
   if (!ready) {
     await page.goto(cfg.startUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
@@ -1080,8 +1090,10 @@ try {
       errors = 0;
       if (r === 'probe') break;
       if (r.result === 'booked') {
+        // 文字の通知を先に送り、画面写真は後から送る（通知を少しでも早く届けるため）
+        await notify(IS_CHANGE ? '変更が完了しました' : IS_RESERVE ? '予約が完了しました（支払いはまだです）' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', click: cfg.startUrl });
         const shot = await snap(page, 'booked', true);
-        await notify(IS_CHANGE ? '変更が完了しました' : IS_RESERVE ? '予約が完了しました（支払いはまだです）' : '予約・購入が完了しました', `${LABEL}\n${r.row.text.slice(0, 80)}\n座席: ${r.row.seat || '-'}\n乗車前に予約一覧で内容を確認してください。`, { priority: 'urgent', tags: 'tada', file: shot, click: cfg.startUrl });
+        await notify('完了時の画面', LABEL, { priority: 'low', file: shot });
         if (!ONESHOT) await publishTickets(await readTickets(page)).catch(() => {});
         break;
       }

@@ -91,7 +91,7 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
       <div class="card">
         <h2>乗車日と時間帯</h2>
         <label class="row" id="dateRow"><span>乗車日</span><input type="date" id="date" required></label>
-        <label class="row"><span>出発時刻</span><input type="time" id="from" value="07:00" required></label>
+        <label class="row"><span>出発時刻</span><span style="display:flex;gap:8px;align-items:center;width:60%;justify-content:flex-end"><button type="button" class="sub-btn" id="nowBtn">今</button><input type="time" id="from" required style="width:auto;flex:1"></span></label>
         <p class="hint" id="toHint"></p>
       </div>
       <div class="card">
@@ -183,11 +183,18 @@ $('station').innerHTML = STATIONS.map((s) => `<option>${s}</option>`).join('');
 $('date').min = todayStr();
 $('date').value = todayStr();
 $('station').value = store.get('station', '秦野');
-$('from').value = store.get('from', '07:00');
+// 出発時刻は、開いたときの現在時刻が初期値（「今」ボタンでいつでも現在時刻に戻せる）
+const nowHM = () => { const n = new Date(); return `${pad(n.getHours())}:${pad(n.getMinutes())}`; };
+$('from').value = nowHM();
 // 出発時刻から30分後までに出発する列車が対象（日付をまたぐ場合は 23:59 まで）
 const plus30 = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); const t = Math.min(h * 60 + m + 30, 23 * 60 + 59); return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; };
 const updTo = () => { $('toHint').textContent = $('from').value ? `${$('from').value}〜${plus30($('from').value)} に出発する列車が対象です。` : ''; };
 $('from').addEventListener('input', updTo);
+$('nowBtn').addEventListener('click', () => { $('from').value = nowHM(); $('date').value = todayStr(); updTo(); });
+// 画面を開いたままにしていた場合も、戻ってきたら現在時刻に合わせ直す（自分で変えた時刻はそのまま）
+let fromEdited = false;
+$('from').addEventListener('change', () => { fromEdited = true; });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !fromEdited) { $('from').value = nowHM(); $('date').value = todayStr(); updTo(); } });
 updTo();
 document.querySelector(`input[name=dir][value="${store.get('dir', '新宿着')}"]`).checked = true;
 document.querySelector(`input[name=side][value="${store.get('side', 'A')}"]`).checked = true;

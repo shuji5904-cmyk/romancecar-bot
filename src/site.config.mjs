@@ -3,6 +3,7 @@
 
 export default {
   startUrl: process.env.START_URL || 'https://www.web-odakyu.com/wsr/',
+  searchPath: 'vacantSeatInquiry/reset', // 新規予約（空席照会）の画面
 
   text: {
     logout: /ログアウト/,

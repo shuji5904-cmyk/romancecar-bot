@@ -63,34 +63,23 @@ jobs:
     timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package.json
-      - run: npm install --no-audit --no-fund
-      # ブラウザ（軽量版の Chromium）はキャッシュしておき、2回目以降はダウンロードしない
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: pw-shell-${{ runner.os }}-${{ hashFiles('package.json') }}
-      - name: ブラウザの準備
-        run: npx playwright install --only-shell chromium
-      # 通知の画面写真で日本語が文字化けしないよう、日本語フォントを用意する（2回目以降はキャッシュから）
-      - name: 日本語フォントの読み込み
-        id: jpfont
+      # 部品（Playwright・軽量版 Chromium・日本語フォント）はまとめてキャッシュし、2回目以降は準備を省く
+      - name: 部品の読み込み
+        id: deps
         uses: actions/cache@v4
         with:
-          path: ~/.local/share/fonts
-          key: jp-font-notosansjp-v1
-      - name: 日本語フォントの準備
+          path: |
+            node_modules
+            ~/.cache/ms-playwright
+            ~/.local/share/fonts
+          key: deps-${{ runner.os }}-${{ hashFiles('package.json') }}-v2
+      - name: 部品の準備（初回のみ）
+        if: steps.deps.outputs.cache-hit != 'true'
         run: |
+          npm install --no-audit --no-fund
+          npx playwright install --only-shell chromium
           mkdir -p ~/.local/share/fonts
-          if [ ! -s ~/.local/share/fonts/NotoSansJP.ttf ]; then
-            curl -sSfL -o ~/.local/share/fonts/NotoSansJP.ttf "https://github.com/google/fonts/raw/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf"
-          fi
-          fc-cache -f ~/.local/share/fonts >/dev/null
-          fc-list :lang=ja family | head -3
+          curl -sSfL -o ~/.local/share/fonts/NotoSansJP.ttf "https://github.com/google/fonts/raw/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf"
       # 前回のログイン状態（暗号化済み）を読み込む。有効ならログインを省ける
       - name: ログイン状態の読み込み
         uses: actions/cache/restore@v4
