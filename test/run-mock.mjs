@@ -124,6 +124,15 @@ state.tickets = [{ date: d10, id: 1, f: 5, t: 0, car: 9, seat: '4A' }];
 r = await run('change', { ...chg, MODE: 'change', TIME_TO: '0839', OUT_DIR: 'test/out-chg5' });
 check('今の席（9号車）より良い席が別の列車にあれば変更する', /変更が完了しました/.test(r.stdout) && !!state.changed, r);
 
+// 窓側だけのオプション: 20分前を過ぎた扱いでも、通路側（9号車の B/C）には変更しない
+state.tickets = [{ date: d10, id: 3, f: 5, t: 0, car: 4, seat: '11B' }];
+state.changed = null;
+const chg92 = { ...chg, MODE: 'change', TICKET: `${d10} 0951`, TIME_FROM: '0951', TIME_TO: '0951', TURBO_LEAD_MIN: '99999999', FAST_LEAD_MIN: '99999999', MAX_MINUTES: '0' };
+r = await run('change', { ...chg92, WINDOW_SIDE: 'A_only', OUT_DIR: 'test/out-chgwin1' });
+check('「窓側が空いた時だけ」なら、通路側の良い席があっても変更しない', !state.changed && /条件に合う座席がありませんでした/.test(r.stdout), r);
+r = await run('change', { ...chg92, WINDOW_SIDE: 'A', OUT_DIR: 'test/out-chgwin2' });
+check('オプションなしなら、20分前からは通路側（4号車B → 9号車B）にも変更する', /^id=3&seat=9\d\dB$/.test(state.changed || ''), r);
+
 state.changed = null;
 r = await run('change', { ...chg, MODE: 'change', TICKET: `${d10} 0706`, OUT_DIR: 'test/out-chg3' });
 check('変更するきっぷが無ければ止まる', /変更するきっぷが見つかりません/.test(r.stdout) && !state.changed, r);

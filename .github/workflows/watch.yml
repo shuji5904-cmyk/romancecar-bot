@@ -36,9 +36,9 @@ on:
         type: string
         default: '180'
       window_side:
-        description: '窓側の優先（A列 / D列）'
+        description: '窓側の優先（A列 / D列）。_only を付けると窓側（A・D列）が空いた時だけ'
         type: choice
-        options: [A, D]
+        options: [A, D, A_only, D_only]
         default: A
       ticket:
         description: '変更するきっぷ（乗車日と発車時刻。例 2026-12-14 0838）'

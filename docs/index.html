@@ -370,6 +370,8 @@ function openChange(i) {
       <input type="radio" name="cs${i}" id="csa${i}" value="A" ${side === 'A' ? 'checked' : ''}><label for="csa${i}">A列優先</label>
       <input type="radio" name="cs${i}" id="csd${i}" value="D" ${side === 'D' ? 'checked' : ''}><label for="csd${i}">D列優先</label>
     </div>
+    <label class="row" style="border-top:0;margin-top:4px"><span style="font-weight:600">窓側（A・D列）が空いた時だけ変更</span><input type="checkbox" id="cw${i}" ${store.get('chgWinOnly', '0') === '1' ? 'checked' : ''} style="width:28px;height:28px;min-height:0;flex:none;accent-color:#c8462a"></label>
+    <p class="hint" style="margin-top:0">オンにすると、出発20分前を過ぎても通路側（B・C列）には変更しません。</p>
     <div class="seg" style="--n:2;margin-top:8px">
       <input type="radio" name="cm${i}" id="cmc${i}" value="change" checked><label for="cmc${i}">自動変更</label>
       <input type="radio" name="cm${i}" id="cmd${i}" value="change_dryrun"><label for="cmd${i}">変更直前まで</label>
@@ -390,9 +392,10 @@ async function startChange(i, btn) {
     station: toShinjuku ? t.f : t.t,
     time_from: from.replace(':', ''), time_to: to.replace(':', ''),
     mode: document.querySelector(`input[name=cm${i}]:checked`).value,
-    window_side: document.querySelector(`input[name=cs${i}]:checked`).value,
+    window_side: document.querySelector(`input[name=cs${i}]:checked`).value + ($('cw' + i).checked ? '_only' : ''),
     ticket: `${t.d} ${t.dep.replace(':', '')}`,
   };
+  store.set('chgWinOnly', $('cw' + i).checked ? '1' : '0');
   btn.disabled = true;
   await dispatch(inputs, $('cmsg' + i), `変更の監視を依頼しました（${fmtDate(t.d)} ${t.dep}発のきっぷ）。まもなく ntfy に「変更の監視を開始しました」が届きます。`);
   btn.disabled = false;
