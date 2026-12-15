@@ -338,14 +338,31 @@ async function fillSearch(page) {
     const all = (await selectsInfo(page)).filter((s) => s.visible && findStation(s.opts, '新宿') && findStation(s.opts, '小田原'));
     return all.map((s) => page.locator('select').nth(s.i));
   };
-  for (const [key, n, name] of [['from', 0, FROM], ['to', 1, TO]]) {
+  const stationLoc = async (key, n) => {
     let loc = cfg.css[key] ? page.locator(cfg.css[key]).first() : null;
     if (!loc || !(await loc.count())) loc = (await stSelects())[n];
     if (!loc) throw new Error('駅のプルダウンが見つかりません');
-    const opt = findStation(await optionsOf(loc), name);
-    if (!opt) throw new Error(`駅「${name}」が選択肢にありません（${(await optionsOf(loc)).map((o) => o.t).join('、')}）`);
-    await loc.selectOption(opt.v);
-    await settle(page);
+    return loc;
+  };
+  const selectedText = (loc) => loc.evaluate((e) => (e.options[e.selectedIndex] ? e.options[e.selectedIndex].text : '').trim()).catch(() => '');
+  // 出発駅を変えると、サイト側で到着駅の選択肢が読み込み直される（遅いと選んだ到着駅が上書きされる）。
+  // 選んだ後に両方の値を確かめ、違っていれば選び直す
+  for (let tryNo = 0; tryNo < 4; tryNo++) {
+    for (const [key, n, name] of [['from', 0, FROM], ['to', 1, TO]]) {
+      const loc = await stationLoc(key, n);
+      const opt = findStation(await optionsOf(loc), name);
+      if (!opt) throw new Error(`駅「${name}」が選択肢にありません（${(await optionsOf(loc)).map((o) => o.t).join('、')}）`);
+      if (norm(await selectedText(loc)) !== norm(opt.t)) {
+        await loc.selectOption(opt.v);
+        await settle(page);
+      }
+    }
+    await sleep(tryNo === 0 ? 300 : 1000);
+    const f = norm(await selectedText(await stationLoc('from', 0)));
+    const t = norm(await selectedText(await stationLoc('to', 1)));
+    if (f === norm(findStationName(FROM)) && t === norm(findStationName(TO))) break;
+    console.log(`  駅の選択が変わっていたので選び直します（出発:${f} 到着:${t}）`);
+    if (tryNo === 3) throw new Error(`駅を正しく選べませんでした（出発:${f} 到着:${t}）`);
   }
 
   // おとな・こども
