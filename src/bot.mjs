@@ -805,7 +805,15 @@ async function attempt(page) {
   await fillSearch(page);
   const submit = await findClickable(page, cfg.text.searchSubmit);
   if (!submit) throw new Error('「空席照会」ボタンが見つかりません');
+  const netlog = [];
+  const onResp = (r) => { if (r.request().resourceType() === 'document' || r.request().method() === 'POST') netlog.push(`${r.request().method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').replace(/\d/g, '9')} → ${r.status()}${r.headers().location ? ' ' + r.headers().location.replace(/^https?:\/\/[^/]+/, '') : ''}`); };
+  if (T.mode === 'probe') {
+    page.on('response', onResp);
+    const before = await page.$$eval('input:not([type=hidden]), select', (es) => es.filter((e) => e.offsetParent !== null).map((e) => `${e.id || e.name}=${e.tagName === 'SELECT' ? e.options[e.selectedIndex]?.text : e.value}`).slice(0, 10));
+    console.log(`照会前の入力値: ${before.join(', ')}`);
+  }
   await clickAndSettle(page, submit);
+  if (T.mode === 'probe') { page.off('response', onResp); console.log(`照会の通信: ${netlog.join(' | ')}`); }
   await dumpDom(page, '検索結果');
   const trains = await searchAll(page);
   const shot = T.mode === 'probe' ? await snap(page, 'results') : null;
