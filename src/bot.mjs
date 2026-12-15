@@ -308,6 +308,18 @@ async function optionsOf(loc) {
   return loc.locator('option').evaluateAll((os) => os.map((o) => ({ v: o.value, t: o.textContent.trim() })));
 }
 
+// 「空席照会」ボタン。画面上部に「新規空席照会」というリンクもあるので、検索フォームの中のボタンだけを探す
+async function findSearchSubmit(page) {
+  const form = page.locator('#s_eki_cod').first().locator('xpath=ancestor::form[1]');
+  if (await form.count()) {
+    const b = await findClickable(form, /^\s*空席照会\s*$/);
+    if (b) return b;
+    const sub = form.locator('button[type=submit], input[type=submit]').filter({ visible: true }).first();
+    if (await sub.count()) return sub;
+  }
+  return findClickable(page, /^\s*空席照会\s*$/);
+}
+
 async function fillSearch(page) {
   await dumpDom(page, '検索画面');
   const iso = `${Y}-${pad(M)}-${pad(D)}`;
@@ -803,7 +815,7 @@ async function attempt(page) {
     searchUrl = page.url();
   }
   await fillSearch(page);
-  const submit = await findClickable(page, cfg.text.searchSubmit);
+  const submit = await findSearchSubmit(page);
   if (!submit) throw new Error('「空席照会」ボタンが見つかりません');
   const netlog = [];
   const onResp = (r) => { if (r.request().resourceType() === 'document' || r.request().method() === 'POST') netlog.push(`${r.request().method()} ${r.url().replace(/^https?:\/\/[^/]+/, '').replace(/\d/g, '9')} → ${r.status()}${r.headers().location ? ' ' + r.headers().location.replace(/^https?:\/\/[^/]+/, '') : ''}`); };
@@ -846,7 +858,7 @@ async function attempt(page) {
         await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
         await settle(page);
         await fillSearch(page);
-        await clickAndSettle(page, await findClickable(page, cfg.text.searchSubmit));
+        await clickAndSettle(page, await findSearchSubmit(page));
         for (let p = 0; p < 6 && !target; p++) {
           target = (await readTrains(page)).find((x) => x.dep === t.dep && x.text === t.text);
           if (target) break;
@@ -989,7 +1001,7 @@ async function attemptChange(page) {
     if (!/列車変更/.test(await bodyText(page))) throw new Error('列車変更の入力画面が開けませんでした');
   }
   await fillSearch(page);
-  const submit = await findClickable(page, cfg.text.searchSubmit);
+  const submit = await findSearchSubmit(page);
   if (!submit) throw new Error('「空席照会」ボタンが見つかりません');
   await clickAndSettle(page, submit);
   const trains = await searchAll(page);
@@ -1044,7 +1056,7 @@ async function explore(page) {
   await measure('検索画面', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' }));
   if (await visible(page.locator('input[type=password]').first())) { await ensureLoggedIn(page); await measure('検索画面(ログイン後)', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' })); }
   await fillSearch(page);
-  await measure('検索結果', async () => { const b = await findClickable(page, cfg.text.searchSubmit); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), b.click()]); });
+  await measure('検索結果', async () => { const b = await findSearchSubmit(page); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), b.click()]); });
   console.log(`検索結果のURL: ${page.url().replace(/\d/g, '9')}`);
   for (let k = 1; k <= 3; k++) {
     await measure(`検索結果の再読み込み${k}`, () => page.reload({ waitUntil: 'domcontentloaded' }));

@@ -9,7 +9,7 @@ export default {
     logout: /ログアウト/,
     loginSubmit: /ログイン/,
     newReserve: /新規予約/,
-    searchSubmit: /空席照会/,
+    searchSubmit: /^\s*空席照会\s*$/,
     nextTrains: /後列車/,
     notOnSale: /1\s*ヶ月先まで|まだ発売|発売前|照会できません/,
     purchaseToggle: /^\s*購入\s*$/,
