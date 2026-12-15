@@ -798,6 +798,9 @@ async function attempt(page) {
       // 列車が読めないときは、照会結果の画面に出ている案内文を記録する（氏名などは出さない）
       const lines = (await page.locator('body').innerText().catch(() => '')).split('\n').map((l) => l.trim()).filter((l) => /列車|件|ありません|できません|時刻|発車|照会|エラー|選択/.test(l) && !/様/.test(l));
       console.log(`照会結果の画面: ${page.url().replace(/\d/g, '9')} / ${lines.slice(0, 15).join(' | ').slice(0, 800)}`);
+      const errs = await page.$$eval('[class*=error], [class*=invalid], [class*=alert], .text-danger, [class*=warning], .modal.show', (es) => es.filter((e) => e.offsetParent !== null).map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 8));
+      const vals = await page.$$eval('input:not([type=hidden]), select', (es) => es.filter((e) => e.offsetParent !== null).map((e) => `${e.id || e.name}=${e.tagName === 'SELECT' ? e.options[e.selectedIndex]?.text : e.value}`).slice(0, 12));
+      console.log(`エラー表示: ${errs.join(' | ')} / 入力値: ${vals.join(', ')}`);
     }
     console.log('--- 読み取れた列車 ---');
     for (const t of trains) {
