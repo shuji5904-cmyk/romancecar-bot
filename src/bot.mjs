@@ -311,12 +311,16 @@ async function optionsOf(loc) {
 async function fillSearch(page) {
   await dumpDom(page, '検索画面');
   const iso = `${Y}-${pad(M)}-${pad(D)}`;
-  const hhmm = `${pad(Math.floor(WIN_FROM / 60))}:${pad(WIN_FROM % 60)}`;
+  // 当日で出発時刻を過ぎている場合は、今の時刻で照会する（過ぎた時刻ではサイトが列車を出さないため）
+  const jstNow = new Date(Date.now() + 9 * 3600e3);
+  const isToday = jstNow.getUTCFullYear() === Y && jstNow.getUTCMonth() + 1 === M && jstNow.getUTCDate() === D;
+  const qFrom = isToday ? Math.max(WIN_FROM, jstNow.getUTCHours() * 60 + jstNow.getUTCMinutes()) : WIN_FROM;
+  const hhmm = `${pad(Math.floor(qFrom / 60))}:${pad(qFrom % 60)}`;
 
   // 乗車日・時間（<input type=date/time> は fill、文字入力欄なら値を直接入れる）
   for (const [css, isoVal, textVal, re, label] of [
     [cfg.css.date, iso, `${Y}/${pad(M)}/${pad(D)}`, /^\d{4}\/\d{1,2}\/\d{1,2}$/, '乗車日'],
-    [cfg.css.time, hhmm, `${Math.floor(WIN_FROM / 60)}:${pad(WIN_FROM % 60)}`, /^\d{1,2}:\d{2}$/, '時間'],
+    [cfg.css.time, hhmm, `${Math.floor(qFrom / 60)}:${pad(qFrom % 60)}`, /^\d{1,2}:\d{2}$/, '時間'],
   ]) {
     let loc = css ? page.locator(css).first() : null;
     if (!loc || !(await loc.count())) loc = (await findInputByValue(page, re)) || page.getByLabel(label).first();
