@@ -794,6 +794,11 @@ async function attempt(page) {
   const shot = T.mode === 'probe' ? await snap(page, 'results') : null;
 
   if (T.mode === 'probe') {
+    if (!trains.length) {
+      // 列車が読めないときは、照会結果の画面に出ている案内文を記録する（氏名などは出さない）
+      const lines = (await page.locator('body').innerText().catch(() => '')).split('\n').map((l) => l.trim()).filter((l) => /列車|件|ありません|できません|時刻|発車|照会|エラー|選択/.test(l) && !/様/.test(l));
+      console.log(`照会結果の画面: ${page.url().replace(/\d/g, '9')} / ${lines.slice(0, 15).join(' | ').slice(0, 800)}`);
+    }
     console.log('--- 読み取れた列車 ---');
     for (const t of trains) {
       console.log(`${{ true: '◯', false: '×', null: '？' }[String(trainAvailable(t))]} ${t.text}`);
