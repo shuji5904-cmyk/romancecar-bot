@@ -104,6 +104,8 @@ export function start(port = 0) {
     const logged = (req.headers.cookie || '').includes('s=1');
     let body = '';
     for await (const c of req) body += c;
+    // 本物のサイトのように応答を遅らせる（画面の読み込みを待たずに読んでしまう不具合を見つけるため）
+    if (process.env.MOCK_DELAY_MS) await new Promise((r) => setTimeout(r, +process.env.MOCK_DELAY_MS));
     const send = (html, extra = {}) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...extra }); res.end(page(html)); };
     const redirect = (to, extra = {}) => { res.writeHead(302, { location: to, ...extra }); res.end(); };
     const p = u.pathname.replace(/^\/wsr/, '') || '/';

@@ -166,9 +166,23 @@ async function findClickable(scope, re) {
   return null;
 }
 
-async function clickAndSettle(page, el) {
+// クリックで画面の移動が始まったら、次の画面が表示されるまで待つ（サイトの応答は数秒かかるため、
+// 前の画面のまま読み取ってしまわないように）。移動しないクリック（ダイアログ等）は少し待つだけ
+async function clickAndSettle(page, el, clickFn) {
+  let navStarted = false;
+  const onReq = (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) navStarted = true; };
+  page.on('request', onReq);
+  const committed = page.waitForEvent('framenavigated', { predicate: (f) => f === page.mainFrame(), timeout: 45000 }).catch(() => null);
   await el.scrollIntoViewIfNeeded().catch(() => {});
-  await el.click();
+  if (clickFn) await clickFn();
+  else await el.click();
+  const t0 = Date.now();
+  while (!navStarted && Date.now() - t0 < 700) await sleep(30);
+  page.off('request', onReq);
+  if (navStarted) {
+    await committed;
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
+  }
   await settle(page);
 }
 
@@ -659,8 +673,7 @@ async function book(listPage, train, current = null) {
   const page = listPage;
   resultsReady = false; // 照会結果の画面から離れるので、次の照会は検索からやり直す
   void href;
-  await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
-  await settle(page);
+  await clickAndSettle(page, sel, () => sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click())));
   lastPage = page;
   console.log(`詳細画面を開く: ${Date.now() - tb}ms`);
   if (/\/login/.test(page.url())) throw new LoggedOut('ログインが切れていました');
