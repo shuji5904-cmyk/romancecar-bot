@@ -682,7 +682,15 @@ async function book(listPage, train, current = null) {
   await clickAndSettle(page, sel, () => sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click())));
   lastPage = page;
   console.log(`詳細画面を開く: ${Date.now() - tb}ms`);
-  if (/\/login/.test(page.url())) throw new LoggedOut('ログインが切れていました');
+  if (/\/login/.test(page.url())) {
+    // 保存したログイン状態では、照会はできても購入画面の前でログインを求められることがある。
+    // その場でログインすると、サイトが列車の詳細画面に戻してくれる
+    console.log('  詳細画面の前でログインを求められたので、ログインします');
+    await ensureLoggedIn(page);
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
+    if (/\/login/.test(page.url()) || !/座席種別|seatReservation/.test(page.url() + (await bodyText(page)))) throw new LoggedOut('ログインが切れていました');
+    console.log(`  ログインして詳細画面に戻りました: ${Date.now() - tb}ms`);
+  }
   let text = await bodyText(page);
   await dumpDom(page, '列車の詳細画面');
   if (cfg.text.seatGone.test(text) && !/座席種別/.test(text)) return 'gone';
