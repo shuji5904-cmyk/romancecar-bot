@@ -475,7 +475,7 @@ function trainAvailable(t) {
 
 // 照会結果の列車一覧（選択ボタン）が表示されるまで待つ。列車が無い場合の案内が出たらすぐ戻る
 async function waitTrainList(page) {
-  await page.waitForFunction(() => !!document.querySelector('a[href*="seatReservation"], a img[src*="sentaku"]') || /\s0件|ありません|該当する列車/.test(document.body ? document.body.innerText : ''), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => !!document.querySelector('a[href*="seatReservation"], a[href*="vacantSeatInquiry/page"] img, a img[src*="sentaku"]') || /\s0件|ありません|該当する列車/.test(document.body ? document.body.innerText : ''), null, { timeout: 8000 }).catch(() => {});
 }
 
 let lastSearchPaged = false; // 「後列車」で次のページへ進んだか（進んだ場合は再読み込みでの照会を使わない）
@@ -895,6 +895,7 @@ async function attempt(page) {
         await fillSearch(page);
         await clickAndSettle(page, await findSearchSubmit(page));
         for (let p = 0; p < 6 && !target; p++) {
+          await waitTrainList(page);
           target = (await readTrains(page)).find((x) => x.dep === t.dep && x.text === t.text);
           if (target) break;
           const more = await findClickable(page, cfg.text.nextTrains);
