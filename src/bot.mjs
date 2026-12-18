@@ -868,6 +868,7 @@ async function attempt(page) {
         }
       }
       const r = target ? await book(page, target).catch((e) => ({ error: e.message })) : null;
+      console.log(`詳細の結果: ${typeof r === 'string' ? r : JSON.stringify({ problems: r?.problems, seat: r?.seat, error: r?.error, fee: r?.fee, balance: r?.balance })} / ${(lastPage || page).url().replace(/\d/g, '9')}`);
       if (r && r.seat) seatLine = `\n→ ${hm(t.dep)}発で今取れそうな席: ${r.seat}`;
       else if (r === 'gone') seatLine = `\n→ ${hm(t.dep)}発は、条件（${windowOnlyNow() ? '窓側のA・D列' : '座席の条件'}）に合う席がありません`;
     }
