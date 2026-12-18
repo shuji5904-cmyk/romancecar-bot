@@ -473,11 +473,17 @@ function trainAvailable(t) {
   return seatAvailable(g[0]);
 }
 
+// 照会結果の列車一覧（選択ボタン）が表示されるまで待つ。列車が無い場合の案内が出たらすぐ戻る
+async function waitTrainList(page) {
+  await page.waitForFunction(() => !!document.querySelector('a[href*="seatReservation"], a img[src*="sentaku"]') || /\s0件|ありません|該当する列車/.test(document.body ? document.body.innerText : ''), null, { timeout: 8000 }).catch(() => {});
+}
+
 let lastSearchPaged = false; // 「後列車」で次のページへ進んだか（進んだ場合は再読み込みでの照会を使わない）
 async function searchAll(page) {
   const all = [];
   lastSearchPaged = false;
   for (let p = 0; p < 6; p++) {
+    await waitTrainList(page);
     const text = await bodyText(page);
     if (cfg.text.notOnSale.test(text) && !/→/.test(text)) throw new NotOnSale('乗車日がまだ照会できません');
     const trains = await readTrains(page);
@@ -784,6 +790,7 @@ async function reloadResults(page) {
   const ok = await page.reload({ waitUntil: 'domcontentloaded', timeout: 45000 }).then(() => true).catch(() => false);
   if (!ok || /\/login/.test(page.url()) || !/空席状況/.test(await page.title().catch(() => ''))) return null;
   if (IS_CHANGE && !/列車変更/.test(await bodyText(page))) return null;
+  await waitTrainList(page);
   const trains = await readTrains(page);
   if (!trains.length) return null;
   resultsReady = true;
