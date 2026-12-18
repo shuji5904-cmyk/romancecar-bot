@@ -655,16 +655,12 @@ async function book(listPage, train, current = null) {
   const tb = Date.now();
   const sel = listPage.locator(`[data-rcbot="${train.idx}"]`).first();
   const href = await sel.getAttribute('href').catch(() => null);
-  let page = listPage;
-  if (href && !href.startsWith('javascript')) {
-    if (!detailTab || detailTab.isClosed()) detailTab = await listPage.context().newPage();
-    page = detailTab;
-    await page.goto(new URL(href, listPage.url()).toString(), { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await settle(page);
-  } else {
-    await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
-    await settle(page);
-  }
+  // 列車の詳細は、照会結果の画面からそのまま開く（別のタブで開くとサイトにログアウト扱いされるため）
+  const page = listPage;
+  resultsReady = false; // 照会結果の画面から離れるので、次の照会は検索からやり直す
+  void href;
+  await sel.click({ timeout: 8000 }).catch(() => sel.evaluate((e) => e.click()));
+  await settle(page);
   lastPage = page;
   console.log(`詳細画面を開く: ${Date.now() - tb}ms`);
   if (/\/login/.test(page.url())) throw new LoggedOut('ログインが切れていました');
