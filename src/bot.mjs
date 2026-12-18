@@ -866,6 +866,13 @@ async function attempt(page) {
       const errs = await page.$$eval('[class*=error], [class*=invalid], [class*=alert], .text-danger, [class*=warning], .modal.show', (es) => es.filter((e) => e.offsetParent !== null).map((e) => e.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 8));
       const vals = await page.$$eval('input:not([type=hidden]), select', (es) => es.filter((e) => e.offsetParent !== null).map((e) => `${e.id || e.name}=${e.tagName === 'SELECT' ? e.options[e.selectedIndex]?.text : e.value}`).slice(0, 12));
       console.log(`エラー表示: ${errs.join(' | ')} / 入力値: ${vals.join(', ')}`);
+      const card = await page.evaluate(() => {
+        const leaf = [...document.querySelectorAll('body *')].find((e) => /\d{1,2}:\d{2}/.test(e.textContent || '') && e.children.length === 0);
+        let c = leaf;
+        for (let i = 0; i < 6 && c && c.parentElement; i++) c = c.parentElement;
+        return c ? c.outerHTML.replace(/\s+/g, ' ').slice(0, 3000) : '(なし)';
+      });
+      console.log(`列車カードのHTML: ${card}`);
     }
     console.log('--- 読み取れた列車 ---');
     for (const t of trains) {
