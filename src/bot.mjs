@@ -820,7 +820,11 @@ async function attempt(page) {
   if (searchUrl) {
     await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
     await settle(page);
-    if (await visible(page.locator('input[type=password]').first())) {
+    // 空席照会はログインしなくても使えてしまうため、ログイン画面に飛ばされなくても
+    // 画面上部に「ログイン」が出ていれば（ログインが切れていれば）ここでログインしておく。
+    // そうしないと、購入の直前でログインを求められて遅くなる
+    const needLogin = (await visible(page.locator('input[type=password]').first())) || !(await visible(page.getByText(cfg.text.logout).first()));
+    if (needLogin) {
       await ensureLoggedIn(page);
       if (!(await onSearchPage(page))) {
         await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});

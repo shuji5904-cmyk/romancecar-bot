@@ -123,7 +123,7 @@ export function start(port = 0) {
         <label>会員番号<input type="tel" id="memberNo" name="no"></label><label>パスワード<input type="password" id="password" name="pw"></label>
         <button type="submit">ログイン</button></form>`);
     }
-    const nav = '<nav><a href="/wsr/vacantSeatInquiry/reset">新規空席照会</a><a href="/wsr/vacantSeatInquiry/reset">新規予約</a><a href="/wsr/reservationList/">予約一覧</a></nav>';
+    const nav = '<nav><a href="/wsr/logout">ログアウト</a><a href="/wsr/vacantSeatInquiry/reset">新規空席照会</a><a href="/wsr/vacantSeatInquiry/reset">新規予約</a><a href="/wsr/reservationList/">予約一覧</a></nav>';
     if (p === '/') return send(`<p>ようこそ</p>${nav}`);
     if (p === '/search' || p === '/vacantSeatInquiry/reset') return send(nav + searchForm(false, '2026/12/07', '10:00', 0, 0));
     if (p === '/reservationList/') return send(nav + listPage());
