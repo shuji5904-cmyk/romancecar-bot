@@ -137,6 +137,7 @@ details input{width:100%;text-align:left;margin-top:8px;font-size:15px}
   <div class="card" style="margin-top:14px">
     <h2>実行中の監視</h2>
     <div id="runs"><p class="hint">読み込み中…</p></div>
+    <div class="msg" id="runMsg"></div>
   </div>
 
   <div class="card">
@@ -426,7 +427,7 @@ function renderTicketRuns() {
     if (!box) return;
     const key = `[${t.d} ${t.dep.replace(':', '')}]`;
     const runs = activeRuns.filter((r) => (r.display_title || '').endsWith(key));
-    box.innerHTML = runs.map((r) => `<div class="run" style="border-top:0;padding:6px 0"><div><strong>変更を監視中</strong><small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" type="button" data-id="${Number(r.id)}">変更監視を停止</button></div>`).join('');
+    box.innerHTML = runs.map((r) => `<div class="run" style="border-top:0;padding:6px 0"><div><strong>変更を監視中</strong><small>${runState(r)}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div>${stopBtn(r, '変更監視を停止')}</div>`).join('');
   });
 }
 async function loadRuns() {
@@ -436,21 +437,45 @@ async function loadRuns() {
     const lists = await Promise.all(['in_progress', 'queued'].map((s) =>
       fetch(`${API}/workflows/watch.yml/runs?status=${s}&per_page=20`, { headers: headers() }).then((r) => r.ok ? r.json() : { workflow_runs: [] })));
     const runs = lists.flatMap((l) => l.workflow_runs || []);
+    const ids = new Set(runs.map((r) => Number(r.id)));
+    let stopped = 0;
+    for (const id of [...stopping]) if (!ids.has(id)) { stopping.delete(id); stopped++; }
+    if (stopped) { const m = $('runMsg'); m.className = 'msg ok'; m.textContent = '監視を停止しました。'; setTimeout(() => { m.className = 'msg'; }, 6000); }
     activeRuns = runs;
     if (tickets.length) renderTicketRuns();
     if (!runs.length) { box.innerHTML = '<p class="hint">実行中の監視はありません。</p>'; return; }
     const name = (s) => s.replace(/\s*\[(\d{4})-(\d{2})-(\d{2}) (\d{2})(\d{2})\]$/, (_, y, m, d, hh, mm) => `（${+m}/${+d} ${hh}:${mm}発のきっぷ）`).replace(/\s+/g, ' ').replace(/ (\d{2})(\d{2})-(\d{2})(\d{2}) /, ' $1:$2〜$3:$4 ')
       .replace(/ purchase$/, ' 自動購入').replace(/ reserve$/, ' 自動予約').replace(/ multi_purchase$/, ' 複数日の購入').replace(/ multi_reserve$/, ' 複数日の予約').replace(/ dryrun$/, ' 購入直前まで').replace(/ probe$/, ' 1回照会').replace(/ change_dryrun(?=（|$)/, ' 変更直前まで').replace(/ change(?=（|$)/, ' 自動変更');
-    box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(name(r.display_title))}<small>${r.status === 'queued' ? '待機中' : '実行中'}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div><button class="sub-btn" data-id="${Number(r.id)}">停止</button></div>`).join('');
+    box.innerHTML = runs.map((r) => `<div class="run"><div>${esc(name(r.display_title))}<small>${runState(r)}・${new Date(r.created_at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 開始</small></div>${stopBtn(r, '停止')}</div>`).join('');
   } catch {
     box.innerHTML = '<p class="hint">読み込めませんでした。</p>';
   }
 }
+// 停止を押した監視。GitHub 側で止まり切るまで15秒ほど「実行中」と返ってくるので、その間は「停止しています」と表示し、
+// 3秒ごとに確かめて、消えたら「停止しました」と出す
+const stopping = new Set();
+let stopWatch = null;
 async function stopRun(b) {
-  b.disabled = true; b.textContent = '停止中…';
-  await fetch(`${API}/runs/${b.dataset.id}/cancel`, { method: 'POST', headers: headers() }).catch(() => {});
-  setTimeout(loadRuns, 3000);
+  const id = Number(b.dataset.id);
+  stopping.add(id);
+  b.disabled = true; b.textContent = '停止しています…';
+  const r = await fetch(`${API}/runs/${id}/cancel`, { method: 'POST', headers: headers() }).catch(() => null);
+  if (!r || (r.status !== 202 && r.status !== 409)) {
+    stopping.delete(id);
+    b.disabled = false; b.textContent = '停止（もう一度押してください）';
+    return;
+  }
+  if (!stopWatch) {
+    stopWatch = setInterval(async () => {
+      await loadRuns();
+      if (!stopping.size) { clearInterval(stopWatch); stopWatch = null; }
+    }, 3000);
+  }
 }
+const stopBtn = (r, label) => stopping.has(Number(r.id))
+  ? `<button class="sub-btn" type="button" disabled>停止しています…</button>`
+  : `<button class="sub-btn" type="button" data-id="${Number(r.id)}">${label}</button>`;
+const runState = (r) => (stopping.has(Number(r.id)) ? '停止処理中' : r.status === 'queued' ? '待機中' : '実行中');
 $('runs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-id]');
   if (b) stopRun(b);
