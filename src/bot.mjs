@@ -1087,6 +1087,11 @@ async function explore(page) {
   await page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' });
   const nav = await page.evaluate(() => { const n = performance.getEntriesByType('navigation')[0]; return { dns: n.domainLookupEnd - n.domainLookupStart, tcp: n.connectEnd - n.connectStart, ttfb: n.responseStart - n.requestStart, dl: n.responseEnd - n.responseStart, dom: n.domContentLoadedEventEnd - n.startTime }; });
   console.log(`検索画面: ${JSON.stringify(Object.fromEntries(Object.entries(nav).map(([k, v]) => [k, Math.round(v)])))}`);
+  for (let k = 1; k <= 3; k++) {
+    const t0 = Date.now();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    console.log(`再読み込み${k}: ${Date.now() - t0}ms`);
+  }
   const res = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => ({ n: e.name.replace(/^https?:\/\/[^/]+/, '').replace(/\?.*/, '').slice(-50), t: e.initiatorType, start: Math.round(e.startTime), dur: Math.round(e.duration), wait: Math.round(e.responseStart - e.requestStart) })).sort((a, b) => b.dur - a.dur).slice(0, 12));
   for (const r of res) console.log(`  資源 ${r.t} 開始${r.start} 所要${r.dur} 応答待ち${r.wait} ${r.n.replace(/\d{4,}/g, '9')}`);
 }
@@ -1162,12 +1167,8 @@ const tLaunch = Date.now();
 const browser = await chromium.launch({ headless: true, executablePath: env.CHROME_PATH && fs.existsSync(env.CHROME_PATH) ? env.CHROME_PATH : undefined });
 const context = await browser.newContext({ locale: 'ja-JP', timezoneId: 'Asia/Tokyo', viewport: { width: 1280, height: 900 }, storageState: loadSession() });
 context.setDefaultTimeout(15000);
-// 表示に不要な通信（フォント・動画）を省いて速くする
-await context.route('**/*', (route) => {
-  const t = route.request().resourceType();
-  if (t === 'font' || t === 'media') return route.abort();
-  return route.continue();
-});
+// 通信の差し替え（route）は使わない。Playwright では route を使うとブラウザのキャッシュが無効になり、
+// 毎回 5秒かかる大きなスクリプト（vendor.bundle.js）を読み直すことになるため
 const page = await context.newPage();
 console.log(`  ブラウザ起動: ${Date.now() - tLaunch}ms`);
 page.on('dialog', (d) => d.accept().catch(() => {}));
