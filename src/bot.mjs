@@ -702,6 +702,7 @@ async function book(listPage, train, current = null) {
   const { fee, balance } = parsePoints(text);
   if (problems.length) {
     const shot = await snap(page, 'verify', true);
+    console.log(`  照合が合わない項目: ${problems.join('・')}`);
     if (T.mode === 'probe') return { probe: true, problems, fee, balance };
     await notify(`${IS_CHANGE ? '変更' : '購入'}を中止しました`, `詳細画面の${problems.join('・')}が指定と一致しません。\n${LABEL}`, { priority: 'high', tags: 'warning', file: shot });
     return 'verify-failed';
