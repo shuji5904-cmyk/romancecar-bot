@@ -1073,38 +1073,20 @@ async function maskedHtml(page, finder, label, max = 7000, marker = null) {
 }
 
 async function explore(page) {
-  // ページごとの通信の内訳と、表示完了までの時間を測る（読み取りのみ）
-  const reqs = [];
-  page.on('requestfinished', (r) => reqs.push({ t: r.resourceType(), h: new URL(r.url()).host, ms: r.timing().responseEnd }));
-  page.on('requestfailed', (r) => reqs.push({ t: r.resourceType(), h: new URL(r.url()).host, ms: -1 }));
-  const measure = async (label, fn) => {
-    reqs.length = 0;
-    const t0 = Date.now();
-    await fn();
-    const tDom = Date.now() - t0;
-    await page.waitForLoadState('load').catch(() => {});
-    const tLoad = Date.now() - t0;
-    await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
-    const tIdle = Date.now() - t0;
-    const by = {};
-    for (const r of reqs) { const k = `${r.h === 'www.web-odakyu.com' ? '自サイト' : r.h} ${r.t}`; by[k] = (by[k] || 0) + 1; }
-    console.log(`${label}: DOM ${tDom}ms / load ${tLoad}ms / 通信が落ち着く ${tIdle}ms / 通信${reqs.length}件 ${JSON.stringify(by)}`);
-  };
-  await measure('検索画面', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' }));
-  if (await visible(page.locator('input[type=password]').first())) { await ensureLoggedIn(page); await measure('検索画面(ログイン後)', () => page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' })); }
-  await fillSearch(page);
-  await measure('検索結果', async () => { const b = await findSearchSubmit(page); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), b.click()]); });
-  console.log(`検索結果のURL: ${page.url().replace(/\d/g, '9')}`);
-  for (let k = 1; k <= 3; k++) {
-    await measure(`検索結果の再読み込み${k}`, () => page.reload({ waitUntil: 'domcontentloaded' }));
-    const tr = await readTrains(page);
-    console.log(`  → 列車${tr.length}件 / URL ${page.url().replace(/\d/g, '9')} / ${(await page.title()).slice(0, 30)}`);
+  // サイトとの通信の速さを測る（読み取りのみ）
+  const u = cfg.startUrl;
+  for (let k = 0; k < 4; k++) {
+    const t0 = performance.now();
+    const r = await fetch(u, { redirect: 'manual' });
+    const t1 = performance.now();
+    await r.arrayBuffer();
+    console.log(`GET トップ: 応答 ${Math.round(t1 - t0)}ms / 受信完了 ${Math.round(performance.now() - t0)}ms / ${r.status}`);
   }
-  const hrefs = await page.$$eval('a', (as) => as.filter((a) => a.querySelector('img[src*="sentaku"]')).map((a) => `${a.getAttribute('href') || ''} onclick=${(a.getAttribute('onclick') || '').slice(0, 80)}`));
-  console.log('選択ボタン: ' + hrefs.slice(0, 2).map((h) => h.replace(/\d/g, '9')).join(' | '));
-  const trains = await readTrains(page);
-  const t = trains.find((x) => trainAvailable(x));
-  if (t) await measure('詳細画面', async () => { const el = page.locator(`[data-rcbot="${t.idx}"]`).first(); await Promise.all([page.waitForNavigation({ waitUntil: 'domcontentloaded' }), el.evaluate((e) => e.click())]); });
+  const ip = await fetch('https://api.ipify.org').then((r) => r.text()).catch(() => '?');
+  console.log(`実行環境の場所: ${env.RUNNER_NAME || ''} ${ip.replace(/\d+$/, 'x')}`);
+  await page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' });
+  const nav = await page.evaluate(() => { const n = performance.getEntriesByType('navigation')[0]; return { dns: n.domainLookupEnd - n.domainLookupStart, tcp: n.connectEnd - n.connectStart, ttfb: n.responseStart - n.requestStart, dl: n.responseEnd - n.responseStart, dom: n.domContentLoadedEventEnd - n.startTime }; });
+  console.log(`検索画面: ${JSON.stringify(Object.fromEntries(Object.entries(nav).map(([k, v]) => [k, Math.round(v)])))}`);
 }
 
 async function dumpDomMasked(page, label) {
