@@ -32,9 +32,9 @@ on:
         options: [purchase, reserve, multi_purchase, multi_reserve, dryrun, probe, tickets, change, change_dryrun, explore]
         default: dryrun
       interval:
-        description: '通常時のチェック間隔（秒・60以上）。出発1時間前からは5〜10秒ごと'
+        description: '通常時のチェック間隔（秒・20以上）。出発1時間前からは5〜10秒ごと'
         type: string
-        default: '180'
+        default: '30'
       window_side:
         description: '窓側の優先（A列 / D列）。_only を付けると窓側（A・D列）が空いた時だけ'
         type: choice

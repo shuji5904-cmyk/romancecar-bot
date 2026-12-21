@@ -78,7 +78,7 @@ const T = {
   windowSideRaw: (env.WINDOW_SIDE || 'A').trim(), // 「A_only」「D_only」なら窓側（A・D列）だけを対象にする
   windowOnlyAlways: /_only$/i.test((env.WINDOW_SIDE || '').trim()),
   ticket: (env.TICKET || '').trim(), // 変更するきっぷ「YYYY-MM-DD HHMM」（乗車日と発車時刻）
-  interval: Math.max(60, parseInt(env.INTERVAL_SEC || '180', 10)), // 通常時の間隔（秒）
+  interval: Math.max(20, parseInt(env.INTERVAL_SEC || '30', 10)), // 通常時の間隔（秒）
   fastMin: parseInt(env.FAST_MIN_SEC || '5', 10), // 出発1時間前からの間隔（秒）
   fastMax: parseInt(env.FAST_MAX_SEC || '10', 10),
   fastLeadMin: parseInt(env.FAST_LEAD_MIN || '60', 10),
@@ -1222,7 +1222,7 @@ let oneshotResult = { result: 'error', message: '未実行' };
 
 if (T.generation === 1 && T.mode !== 'probe') {
   const modeName = { purchase: '自動購入', reserve: '自動予約（予約のみ・支払いは後で）', dryrun: '購入直前まで（テスト）', change: '自動変更', change_dryrun: '変更直前まで（テスト）' }[T.mode];
-  await notify(IS_CHANGE ? '変更の監視を開始しました' : '監視を開始しました', `${LABEL}\nモード: ${modeName}  / 窓側は${T.windowSide}列優先${T.windowOnlyAlways ? '（窓側が空いた時だけ）' : ''} / 通常${Math.round(T.interval / 60)}分ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒、${T.turboLeadMin}分前から${T.turboMin}〜${T.turboMax}秒ごと`, { tags: 'eyes' });
+  await notify(IS_CHANGE ? '変更の監視を開始しました' : '監視を開始しました', `${LABEL}\nモード: ${modeName}  / 窓側は${T.windowSide}列優先${T.windowOnlyAlways ? '（窓側が空いた時だけ）' : ''} / 通常${T.interval}秒ごと、出発${T.fastLeadMin}分前から${T.fastMin}〜${T.fastMax}秒、${T.turboLeadMin}分前から${T.turboMin}〜${T.turboMax}秒ごと`, { tags: 'eyes' });
 }
 
 try {
@@ -1319,8 +1319,8 @@ try {
       const target = (errors > 3 ? 15 : lo + Math.random() * (hi - lo)) * 1000;
       await stoppableSleep(Math.max(500, target - (Date.now() - checkStarted)));
     } else {
-      // 通常は3分ごと。高頻度の時間帯に入る時刻を過ぎて待たないようにする
-      const wait = (T.interval + Math.random() * 10) * 1000 * (errors > 3 ? 2 : 1);
+      // 通常は30秒ごと。高頻度の時間帯に入る時刻を過ぎて待たないようにする
+      const wait = (T.interval + Math.random() * 5) * 1000 * (errors > 3 ? 2 : 1);
       await stoppableSleep(Math.max(1000, Math.min(wait, fastFrom - Date.now())));
     }
   }
