@@ -1087,6 +1087,8 @@ async function explore(page) {
   await page.goto(new URL(cfg.searchPath, cfg.startUrl).toString(), { waitUntil: 'domcontentloaded' });
   const nav = await page.evaluate(() => { const n = performance.getEntriesByType('navigation')[0]; return { dns: n.domainLookupEnd - n.domainLookupStart, tcp: n.connectEnd - n.connectStart, ttfb: n.responseStart - n.requestStart, dl: n.responseEnd - n.responseStart, dom: n.domContentLoadedEventEnd - n.startTime }; });
   console.log(`検索画面: ${JSON.stringify(Object.fromEntries(Object.entries(nav).map(([k, v]) => [k, Math.round(v)])))}`);
+  const res = await page.evaluate(() => performance.getEntriesByType('resource').map((e) => ({ n: e.name.replace(/^https?:\/\/[^/]+/, '').replace(/\?.*/, '').slice(-50), t: e.initiatorType, start: Math.round(e.startTime), dur: Math.round(e.duration), wait: Math.round(e.responseStart - e.requestStart) })).sort((a, b) => b.dur - a.dur).slice(0, 12));
+  for (const r of res) console.log(`  資源 ${r.t} 開始${r.start} 所要${r.dur} 応答待ち${r.wait} ${r.n.replace(/\d{4,}/g, '9')}`);
 }
 
 async function dumpDomMasked(page, label) {
