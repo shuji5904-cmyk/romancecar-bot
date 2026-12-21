@@ -459,6 +459,9 @@ async function stopRun(b) {
   const id = Number(b.dataset.id);
   stopping.add(id);
   b.disabled = true; b.textContent = '停止しています…';
+  // ボット自身にもすぐ止まるよう伝える（GitHub の停止より早く効く）
+  const topic = $('topic').value.trim();
+  if (topic) fetch(`https://ntfy.sh/${encodeURIComponent(topic)}-cmd`, { method: 'POST', body: `stop ${id}` }).catch(() => {});
   const r = await fetch(`${API}/runs/${id}/cancel`, { method: 'POST', headers: headers() }).catch(() => null);
   if (!r || (r.status !== 202 && r.status !== 409)) {
     stopping.delete(id);

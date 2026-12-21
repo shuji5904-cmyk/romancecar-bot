@@ -1216,6 +1216,22 @@ let windowFailNotified = false;
 let loggedOutStreak = 0; // 続けてログインが切れた回数（多すぎるときは通常のエラーとして間隔をあける）
 let tries = 0;
 let exitCode = 0;
+// 開始画面の「停止」は、GitHub の停止（10〜15秒かかる）と同時に ntfy で「stop <実行番号>」を送ってくる。
+// 待ち時間の間も2秒ごとにそれを確かめ、すぐに止まる
+let stopNow = false;
+async function stopRequested() {
+  const me = String(env.GITHUB_RUN_ID || '');
+  const hit = (await readCommands(startedSec)).some((c) => /^(stop|停止|ストップ)$/i.test(c.message) || (me && c.message === `stop ${me}`));
+  if (hit) stopNow = true;
+  return hit;
+}
+async function stoppableSleep(ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end && !stopNow) {
+    await sleep(Math.min(2000, end - Date.now()));
+    if (env.NTFY_TOPIC && Date.now() < end) await stopRequested();
+  }
+}
 const ONESHOT = env.ONESHOT === '1'; // 複数日モードの各日: 1回だけ照会して結果を返す
 let oneshotResult = { result: 'error', message: '未実行' };
 
@@ -1231,7 +1247,7 @@ try {
       await notify('監視を終了しました', `${LABEL}\n${IS_RESERVE ? `指定時間帯の列車がすべて「予約のみ」の受付時間（発車${RESERVE_LEAD_MIN}分前）を過ぎました。` : '指定時間帯の列車がすべて発車時刻を過ぎました。'}`, { tags: 'stop_sign' });
       break;
     }
-    if ((await readCommands(startedSec)).some((c) => /^(stop|停止|ストップ)$/i.test(c.message))) {
+    if (stopNow || (await stopRequested())) {
       await notify('監視を停止しました', LABEL, { tags: 'stop_sign' });
       break;
     }
@@ -1316,11 +1332,11 @@ try {
       // 照会にかかった時間を差し引き、照会の開始間隔が5〜10秒になるようにする
       const [lo, hi] = Date.now() >= turboFrom ? [T.turboMin, T.turboMax] : [T.fastMin, T.fastMax];
       const target = (errors > 3 ? 15 : lo + Math.random() * (hi - lo)) * 1000;
-      await sleep(Math.max(500, target - (Date.now() - checkStarted)));
+      await stoppableSleep(Math.max(500, target - (Date.now() - checkStarted)));
     } else {
       // 通常は3分ごと。高頻度の時間帯に入る時刻を過ぎて待たないようにする
       const wait = (T.interval + Math.random() * 10) * 1000 * (errors > 3 ? 2 : 1);
-      await sleep(Math.max(1000, Math.min(wait, fastFrom - Date.now())));
+      await stoppableSleep(Math.max(1000, Math.min(wait, fastFrom - Date.now())));
     }
   }
 } finally {
